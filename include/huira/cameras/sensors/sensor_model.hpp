@@ -177,6 +177,10 @@ struct SensorConfig {
     float dark_current = 1.f;           // e-/s
     float bias_level_dn = 10.f;         // ADU
 
+    // The time a frame-transfer sensor takes to shift its image by one row; 0 for a sensor
+    // that does not smear (see SensorModel::set_frame_transfer_row_time())
+    units::Second frame_transfer_row_time = units::Second{0};
+
     int bit_depth = 12;
 
     // e-/ADU. Matched to the full well, slightly below full_well_capacity / (2^bit_depth - 1 -
@@ -323,10 +327,11 @@ class SensorModel {
     bool noise_enabled() const { return config_.simulate_noise; }
 
     /// Turn the sensor's imperfections on (the default) or off: what is the same in every frame
-    /// and a calibration would remove. That is the dark current (single value, map and hot
-    /// pixels), PRNU, the selected filter's flat, and the bias map. Off, each pixel's gain is 1
-    /// and the bias is the bias level; the settings are kept. Independent of enable_noise(); see
-    /// docs/design_overview/sensor_modeling.rst, "Noise and imperfections".
+    /// of a scene and a calibration would remove. That is the dark current (single value, map
+    /// and hot pixels), PRNU, the selected filter's flat, the bias map, and the frame-transfer
+    /// smear. Off, each pixel's gain is 1 and the bias is the bias level; the settings are kept.
+    /// Independent of enable_noise(); see docs/design_overview/sensor_modeling.rst, "Noise and
+    /// imperfections".
     void enable_imperfections(bool imperfections = true)
     {
         config_.simulate_imperfections = imperfections;
@@ -371,6 +376,11 @@ class SensorModel {
 
     void set_dark_current(float dark_current);
     float dark_current() const { return config_.dark_current; }
+
+    void set_frame_transfer_row_time(units::Second row_time);
+    /// The time the sensor takes to shift its image by one row, 0 for one that does not smear.
+    /// See set_frame_transfer_row_time().
+    units::Second frame_transfer_row_time() const { return config_.frame_transfer_row_time; }
 
     void set_dark_current_map(Image<float> electrons_per_second);
     void clear_dark_current_map();

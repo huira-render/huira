@@ -1792,3 +1792,278 @@ TEST_CASE("The imperfections switch is a setting, copied and described",
     const SimpleSensor<RGB> configured(SimpleSensorConfig<RGB>{config});
     CHECK_FALSE(configured.imperfections_enabled());
 }
+
+namespace {
+
+/// Light a block of pixels, columns x0 to x1 and rows y0 to y1 (inclusive), so that each of
+/// their channels gathers the given signal electrons per second, and leave the rest dark.
+void light_block(SensorProbe& camera,
+                 FrameBuffer<RGB>& frame_buffer,
+                 int x0,
+                 int x1,
+                 int y0,
+                 int y1,
+                 double electrons_per_second)
+{
+    const RGB energies = RGB::photon_energies();
+    const RGB qe = camera.sensor_->quantum_efficiency();
+    RGB power;
+    for (std::size_t c = 0; c < 3; ++c) {
+        power[c] = static_cast<float>(electrons_per_second * static_cast<double>(energies[c]) /
+                                      static_cast<double>(qe[c]));
+    }
+    Image<RGB>& received = frame_buffer.received_power();
+    received.fill(RGB{0.f});
+    for (int y = y0; y <= y1; ++y) {
+        for (int x = x0; x <= x1; ++x) {
+            received(x, y) = power;
+        }
+    }
+}
+
+/// The DN of one channel of one pixel of a 64 x 64 frame, from read_dn()'s values.
+double dn_at(const std::vector<double>& dn, int x, int y, std::size_t channel = 0)
+{
+    return dn[(static_cast<std::size_t>(y) * 64 + static_cast<std::size_t>(x)) * 3 + channel];
+}
+
+} // namespace
+
+TEST_CASE("Frame-transfer smear adds to each pixel the light on the rest of its column, for one "
+          "row time",
+          "[cameras][sensor][smear]")
+{
+    // A block of 20 rows lit at 1e6 e-/s, read by a sensor that shifts a row in 10 us: on its
+    // way in and out, each pixel's charge passes every other row of its column, and gathers
+    // 10 e- from each lit one.
+    SensorProbe camera;
+    electron_counter(camera);
+    camera.sensor_->enable_noise(false);
+    CHECK(camera.sensor_->frame_transfer_row_time().to_si() == 0.0); // none by default
+    auto frame_buffer = camera.make_frame_buffer();
+    frame_buffer.enable_sensor_response();
+    light_block(camera, frame_buffer, 10, 29, 20, 39, 1e6);
+
+    // Without smear, the block reads its signal and the rest nothing:
+    std::vector<double> dn = read_dn(camera, frame_buffer, 0.01);
+    for (int y = 0; y < 64; ++y) {
+        for (int x = 0; x < 64; ++x) {
+            const bool lit = x >= 10 && x <= 29 && y >= 20 && y <= 39;
+            REQUIRE(std::abs(dn_at(dn, x, y) - (lit ? 10000.0 : 0.0)) < 0.5);
+        }
+    }
+
+    camera.sensor_->set_frame_transfer_row_time(units::Microsecond(10.0));
+    CHECK(std::abs(camera.sensor_->frame_transfer_row_time().to_si() - 1e-5) < 1e-12);
+    dn = read_dn(camera, frame_buffer, 0.01);
+    for (int y = 0; y < 64; ++y) {
+        for (int x = 0; x < 64; ++x) {
+            for (std::size_t c = 0; c < 3; ++c) {
+                const bool column_lit = x >= 10 && x <= 29;
+                const bool lit = column_lit && y >= 20 && y <= 39;
+                // A stripe the length of the column, the same above the block as below it; a
+                // lit pixel passes the other 19 lit rows, and has its own signal:
+                double expected = 0.0;
+                if (lit) {
+                    expected = 10000.0 + 19.0 * 10.0;
+                } else if (column_lit) {
+                    expected = 20.0 * 10.0;
+                }
+                INFO("pixel " << x << ", " << y << ", channel " << c);
+                REQUIRE(std::abs(dn_at(dn, x, y, c) - expected) < 0.5);
+            }
+        }
+    }
+
+    // The smear is one row time of the light whatever the exposure, so the same charge in a
+    // shorter exposure, and a larger part of it:
+    dn = read_dn(camera, frame_buffer, 0.001);
+    CHECK(std::abs(dn_at(dn, 15, 5) - 200.0) < 0.5);
+    CHECK(std::abs(dn_at(dn, 15, 60) - 200.0) < 0.5);
+    CHECK(std::abs(dn_at(dn, 15, 30) - (1000.0 + 190.0)) < 0.5);
+    CHECK(std::abs(dn_at(dn, 40, 30)) < 0.5);
+}
+
+TEST_CASE("Each channel smears its own signal, and a spectral pixel the sum of its bins'",
+          "[cameras][sensor][smear]")
+{
+    {
+        // Light in the first channel only smears the first channel only.
+        SensorProbe camera;
+        electron_counter(camera);
+        camera.sensor_->enable_noise(false);
+        camera.sensor_->set_frame_transfer_row_time(units::Microsecond(10.0));
+        auto frame_buffer = camera.make_frame_buffer();
+        frame_buffer.enable_sensor_response();
+        light_block(camera, frame_buffer, 10, 29, 20, 39, 1e6);
+        Image<RGB>& received = frame_buffer.received_power();
+        for (std::size_t i = 0; i < received.size(); ++i) {
+            received[i][1] = 0.f;
+            received[i][2] = 0.f;
+        }
+        const std::vector<double> dn = read_dn(camera, frame_buffer, 0.01);
+        CHECK(std::abs(dn_at(dn, 15, 5, 0) - 200.0) < 0.5);
+        CHECK(std::abs(dn_at(dn, 15, 5, 1)) < 0.5);
+        CHECK(std::abs(dn_at(dn, 15, 5, 2)) < 0.5);
+    }
+    {
+        // A spectral pixel adds up its bins' electrons, smear and all: two bins lit over 3 of
+        // a column's 4 rows, 2e5 and 3e5 e-/s, give the fourth row 3 rows' worth of 5e5 e-/s.
+        Visible8Probe camera;
+        camera.configure_sensor_from_pitch(Resolution{8, 4}, units::Micrometer(5.0));
+        camera.sensor_->set_conversion_gain(1.f);
+        camera.sensor_->set_bias_level_dn(0.f);
+        camera.sensor_->set_dark_current(0.f);
+        camera.sensor_->set_full_well_capacity(1e9f);
+        camera.sensor_->set_bit_depth(20);
+        camera.sensor_->enable_noise(false);
+        camera.sensor_->set_frame_transfer_row_time(units::Microsecond(100.0));
+        auto frame_buffer = camera.make_frame_buffer();
+        frame_buffer.enable_sensor_response();
+        const Visible8 energies = Visible8::photon_energies();
+        const Visible8 qe = camera.sensor_->quantum_efficiency();
+        Visible8 power{0.f};
+        power[2] = 2e5f * energies[2] / qe[2];
+        power[5] = 3e5f * energies[5] / qe[5];
+        frame_buffer.received_power().fill(Visible8{0.f});
+        for (int y = 0; y < 3; ++y) {
+            frame_buffer.received_power()(4, y) = power;
+        }
+        camera.readout(frame_buffer, units::Second(0.01));
+        const Image<float>& response = frame_buffer.sensor_response();
+        const double max_dn = std::pow(2.0, 20) - 1.0;
+        const auto dn = [&](int x, int y) { return static_cast<double>(response(x, y)) * max_dn; };
+        CHECK(std::abs(dn(4, 3) - 3.0 * 50.0) < 0.5);            // the dark row of the lit column
+        CHECK(std::abs(dn(4, 1) - (5000.0 + 2.0 * 50.0)) < 1.0); // a lit one
+        CHECK(std::abs(dn(3, 1)) < 0.5);                         // another column
+    }
+}
+
+TEST_CASE("The smear's charge is gathered through each pixel's gain, has shot noise, and counts "
+          "toward the full well",
+          "[cameras][sensor][smear]")
+{
+    SensorProbe camera;
+    electron_counter(camera);
+    camera.sensor_->set_frame_transfer_row_time(units::Microsecond(10.0));
+    auto frame_buffer = camera.make_frame_buffer();
+    frame_buffer.enable_sensor_response();
+    light_block(camera, frame_buffer, 10, 29, 20, 39, 1e6);
+
+    // With PRNU, a dark pixel of a lit column gathers each lit pixel's light by that pixel's
+    // gain, for one row time:
+    camera.sensor_->enable_noise(false);
+    camera.sensor_->set_prnu(0.05f);
+    std::vector<double> dn = read_dn(camera, frame_buffer, 0.01);
+    const Image<float> gains = camera.sensor_->prnu_map();
+    for (int x : {10, 17, 29}) {
+        double expected = 0.0;
+        for (int y = 20; y <= 39; ++y) {
+            expected += 10.0 * static_cast<double>(gains(x, y));
+        }
+        INFO("column " << x);
+        CHECK(std::abs(dn_at(dn, x, 3) - expected) < 0.6);
+        CHECK(std::abs(dn_at(dn, x, 50) - expected) < 0.6);
+    }
+    camera.sensor_->set_prnu(0.f);
+
+    // With noise, the 200 e- of a dark pixel's smear are a Poisson count, of variance 200:
+    camera.sensor_->enable_noise(true);
+    camera.sensor_->set_noise_seed(7);
+    dn = read_dn(camera, frame_buffer, 0.01);
+    std::vector<double> stripe;
+    for (int y = 0; y < 64; ++y) {
+        if (y >= 20 && y <= 39) {
+            continue;
+        }
+        for (int x = 10; x <= 29; ++x) {
+            for (std::size_t c = 0; c < 3; ++c) {
+                stripe.push_back(dn_at(dn, x, y, c));
+            }
+        }
+    }
+    CHECK(std::abs(mean_of(stripe) - 200.0) < 1.5);
+    CHECK(std::abs(variance_of(stripe) / 200.0 - 1.0) < 0.15);
+
+    // And it fills the well as any charge does:
+    camera.sensor_->enable_noise(false);
+    camera.sensor_->set_full_well_capacity(150.f);
+    dn = read_dn(camera, frame_buffer, 0.01);
+    CHECK(std::abs(dn_at(dn, 15, 5) - 150.0) < 0.5);
+    CHECK(std::abs(dn_at(dn, 15, 30) - 150.0) < 0.5);
+}
+
+TEST_CASE("A value that is not finite is left out of its column's smear",
+          "[cameras][sensor][smear]")
+{
+    SensorProbe camera;
+    electron_counter(camera);
+    camera.sensor_->enable_noise(false);
+    camera.sensor_->set_frame_transfer_row_time(units::Microsecond(10.0));
+    auto frame_buffer = camera.make_frame_buffer();
+    frame_buffer.enable_sensor_response();
+    light_block(camera, frame_buffer, 10, 29, 20, 39, 1e6);
+    const RGB lit = frame_buffer.received_power()(15, 25);
+    frame_buffer.received_power()(15, 25) = RGB{std::nanf(""), lit[1], lit[2]};
+
+    camera.readout(frame_buffer, units::Second(0.01));
+    const Image<RGB>& response = frame_buffer.sensor_response();
+    const double max_dn = std::pow(2.0, 20) - 1.0;
+    // The pixel's own first channel is missing, and the rest of its column smears by the other
+    // 19 lit rows in that channel, and by all 20 in the others:
+    CHECK(std::isnan(response(15, 25)[0]));
+    CHECK(std::abs(static_cast<double>(response(15, 5)[0]) * max_dn - 190.0) < 0.5);
+    CHECK(std::abs(static_cast<double>(response(15, 5)[1]) * max_dn - 200.0) < 0.5);
+    CHECK(std::abs(static_cast<double>(response(15, 25)[1]) * max_dn - 10190.0) < 0.5);
+    CHECK(std::abs(static_cast<double>(response(16, 5)[0]) * max_dn - 200.0) < 0.5);
+}
+
+TEST_CASE("Frame-transfer smear is an imperfection, a setting that is checked, copied and "
+          "described",
+          "[cameras][sensor][smear]")
+{
+    SensorProbe camera;
+    electron_counter(camera);
+    camera.sensor_->enable_noise(false);
+    CHECK(camera.describe().find("Smear:       none") != std::string::npos);
+    camera.sensor_->set_frame_transfer_row_time(units::Microsecond(10.0));
+    CHECK(camera.describe().find("Smear:       frame transfer, 10 us per row") !=
+          std::string::npos);
+    auto frame_buffer = camera.make_frame_buffer();
+    frame_buffer.enable_sensor_response();
+    light_block(camera, frame_buffer, 10, 29, 20, 39, 1e6);
+
+    // Off with the imperfections, as in a calibrated frame, and back with them; the setting
+    // is kept:
+    camera.sensor_->enable_imperfections(false);
+    CHECK(std::abs(dn_at(read_dn(camera, frame_buffer, 0.01), 15, 5)) < 0.5);
+    CHECK(std::abs(camera.sensor_->frame_transfer_row_time().to_si() - 1e-5) < 1e-12);
+    camera.sensor_->enable_imperfections(true);
+    CHECK(std::abs(dn_at(read_dn(camera, frame_buffer, 0.01), 15, 5) - 200.0) < 0.5);
+
+    // A row time is not negative, and finite:
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    const double inf = std::numeric_limits<double>::infinity();
+    for (double bad : {-1e-6, nan, inf}) {
+        CHECK_THROWS(camera.sensor_->set_frame_transfer_row_time(units::Second(bad)));
+    }
+    CHECK(std::abs(camera.sensor_->frame_transfer_row_time().to_si() - 1e-5) < 1e-12);
+    // and 0 turns the smear off again:
+    camera.sensor_->set_frame_transfer_row_time(units::Second(0.0));
+    CHECK(std::abs(dn_at(read_dn(camera, frame_buffer, 0.01), 15, 5)) < 0.5);
+
+    // A copy of the sensor smears as it does, and a sensor made from a configuration as that
+    // says:
+    camera.sensor_->set_frame_transfer_row_time(units::Microsecond(2.0));
+    SensorProbe other;
+    other.set_sensor<SimpleSensor<RGB>>(
+        *dynamic_cast<const SimpleSensor<RGB>*>(camera.sensor_.get()));
+    CHECK(std::abs(other.sensor_->frame_transfer_row_time().to_si() - 2e-6) < 1e-12);
+    SensorConfig<RGB> config;
+    CHECK(config.frame_transfer_row_time.to_si() == 0.0);
+    config.frame_transfer_row_time = units::Microsecond(1.0);
+    const SimpleSensor<RGB> configured(SimpleSensorConfig<RGB>{config});
+    CHECK(std::abs(configured.frame_transfer_row_time().to_si() - 1e-6) < 1e-12);
+    config.frame_transfer_row_time = units::Second(-1.0);
+    CHECK_THROWS(SimpleSensor<RGB>(SimpleSensorConfig<RGB>{config}));
+}

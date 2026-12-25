@@ -47,6 +47,7 @@ SensorModel<TSpectral>::SensorModel(SensorConfig<TSpectral> config)
     set_hot_pixels(
         config.hot_pixel_fraction, config.hot_pixel_dark_current, config.hot_pixel_spread);
     set_dark_current(config.dark_current);
+    set_frame_transfer_row_time(config.frame_transfer_row_time);
     // The bias is checked against the bit depth, so the bit depth first, from no bias:
     config_.bias_level_dn = 0.f;
     set_bit_depth(config.bit_depth);
@@ -357,6 +358,41 @@ void SensorModel<TSpectral>::set_column_noise(float column_noise)
                           std::to_string(column_noise) + " e-");
     }
     config_.column_noise = column_noise;
+}
+
+/**
+ * @brief Sets the frame-transfer smear, by the time the sensor takes to shift its image by one
+ * row. 0, the default, is a sensor that does not smear.
+ *
+ * A frame-transfer CCD has no shutter: it ends an exposure by shifting the image, row by row,
+ * into a masked storage area, and clears the image area the same way before the exposure
+ * begins, with light falling on it throughout. On its way in and out, each pixel's charge spends
+ * one row time on every other row of its column, and gathers the light that falls there. So
+ * every pixel of a column gains
+ *
+ *   row_time * (the column's signal electrons per second, less the pixel's own)
+ *
+ * which shows as a stripe along the columns that cross something bright, the same above it as
+ * below, and strongest in short exposures, where the row time is a larger part of the exposure.
+ * The charge is gathered as the signal's is (through the filter, its flat and each pixel's
+ * gain), added to the pixel's signal before shot noise, and counts toward the full well. The
+ * scene is taken as still over the transfer. Columns run along the sensor's y axis. An
+ * imperfection (enable_imperfections()): calibration pipelines remove it. See
+ * docs/design_overview/sensor_modeling.rst, "Frame-transfer smear".
+ *
+ * @param row_time The time to shift the image by one row (often about a microsecond).
+ * @throws std::runtime_error if the value is negative or not finite.
+ */
+template <IsSpectral TSpectral>
+void SensorModel<TSpectral>::set_frame_transfer_row_time(units::Second row_time)
+{
+    const double seconds = row_time.to_si();
+    if (!(seconds >= 0.0) || !std::isfinite(seconds)) {
+        HUIRA_THROW_ERROR("SensorModel::set_frame_transfer_row_time - The row time must be "
+                          "non-negative and finite: " +
+                          std::to_string(seconds) + " s");
+    }
+    config_.frame_transfer_row_time = row_time;
 }
 
 /**

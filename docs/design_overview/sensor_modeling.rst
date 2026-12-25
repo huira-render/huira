@@ -266,6 +266,46 @@ a real master dark its hot pixels. PRNU's normal tail can take a pixel's respons
 gain, a little above 1 electron per photon when the QE is near 1, which isn't warned of.
 
 
+Frame-transfer smear
+--------------------
+
+A frame-transfer CCD has no shutter. It ends an exposure by shifting the whole image, row by
+row, into a masked storage area beside the image area, and it clears the image area the same way
+before the exposure begins. Light falls on the image area throughout, so on its way in and out
+each pixel's charge spends one *row time* on every other row of its column, and gathers the
+light that falls there. Every pixel of a column therefore gains the same charge, apart from its
+own share:
+
+.. math::
+
+    N_{electrons\_smear}(x, y) = t_{row} \sum_{y' \neq y} \frac{N_{electrons\_signal}(x, y')}{t_{exposure}}
+
+It shows as a stripe along the columns that cross something bright, the same above it as below
+it, and it is strongest in short exposures, where the row time is a larger part of the exposure:
+a row time of 1 microsecond and an exposure of 0.5 ms put 0.2% of a column's total signal in each
+of its pixels, which for an object 200 rows tall is 40% of its own brightness.
+
+``set_sensor_frame_transfer_row_time()`` sets the row time (``SensorModel::
+set_frame_transfer_row_time()`` on a sensor), 0 by default, for a sensor that does not smear. In
+Python::
+
+    camera_model.set_sensor_frame_transfer_row_time(huira.Microsecond(1.0))
+
+The smear's charge is gathered as the signal's is, through the filter's transmission, its flat
+and each pixel's gain. It is added to the pixel's signal before shot noise, which draws the two
+together with the dark current, and it counts toward the full well. For RGB, each channel smears
+its own signal. The sum is of the signal a pixel would gather, not of the charge it holds, so a
+saturated object smears by all of its light, as it does on a real sensor, whose rows pass under
+it too quickly to fill.
+
+Three things are assumed. The image area is cleared before the exposure by the same shift that
+empties it afterwards, so the stripe is the same on both sides of an object; a sensor that is
+cleared another way smears on one side only. The scene does not move during the transfer. And columns run along the sensor's y axis, the direction the image is
+shifted in. The smear is among the sensor's imperfections (see Noise and imperfections):
+calibration pipelines measure it in each column and subtract it. The camera's ``describe()``
+gives the row time (its "Smear:" line).
+
+
 Filters and flats
 -----------------
 
@@ -333,9 +373,10 @@ Two switches on the camera leave parts of the sensor out, each without changing 
   to frame. That is shot noise, read noise, and row and column noise. Each pixel then collects
   the expected number of electrons.
 - ``enable_sensor_imperfections(false)`` turns off the **imperfections**: what makes the sensor
-  less than ideal, is the same in every frame, and a calibration would remove. That is the dark
-  current (the single value, the dark current map and hot pixels), each pixel's own gain (PRNU,
-  and the selected filter's flat), and the bias map, so the bias is the bias level.
+  less than ideal, is the same in every frame of a scene, and a calibration would remove. That
+  is the dark current (the single value, the dark current map and hot pixels), each pixel's own
+  gain (PRNU, and the selected filter's flat), the frame-transfer smear, and the bias map, so
+  the bias is the bias level.
 
 (On a ``SensorModel``, ``enable_noise()`` and ``enable_imperfections()``; in Python, with
 ``False``.) Neither touches what the sensor *is*: its quantum efficiency, the filter's
