@@ -124,6 +124,7 @@ class CameraModelHandle : public Handle<CameraModel<TSpectral>> {
     void set_sensor_prnu(float prnu) const;
     void set_sensor_hot_pixels(float fraction, float dark_current, float spread = 0.f) const;
     void set_sensor_dark_current(float dark_current) const;
+    void set_sensor_frame_transfer_row_time(units::Second row_time) const;
     void set_sensor_dark_current_map(Image<float> electrons_per_second) const;
     void clear_sensor_dark_current_map() const;
     void set_sensor_bias_level(float bias_level) const;
@@ -146,6 +147,7 @@ class CameraModelHandle : public Handle<CameraModel<TSpectral>> {
     float sensor_read_noise() const;
     float sensor_row_noise() const;
     float sensor_column_noise() const;
+    units::Second sensor_frame_transfer_row_time() const;
     float sensor_prnu() const;
     Image<float> sensor_prnu_map() const;
     float sensor_hot_pixel_fraction() const;

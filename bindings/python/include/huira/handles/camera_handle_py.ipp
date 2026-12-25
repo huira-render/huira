@@ -392,6 +392,20 @@ inline void bind_camera_model_handle(py::module_& m)
              "Set the sensor's column noise, in e- RMS (0 by default): in each readout, every "
              "column's pixels shift together by one draw of this standard deviation, as banding "
              "along the columns that changes from frame to frame. Off with the other noise.")
+        .def(
+            "set_sensor_frame_transfer_row_time",
+            [](const HandleType& self, const py::object& row_time) {
+                self.set_sensor_frame_transfer_row_time(
+                    detail::unit_from_py<units::Second>(row_time));
+            },
+            py::arg("row_time"),
+            "Set the sensor's frame-transfer smear, by the time it takes to shift its image by "
+            "one row (any time unit, e.g. Microsecond; 0 by default, for a sensor that does not "
+            "smear). A frame-transfer CCD has no shutter, so on its way into and out of the "
+            "image area each pixel's charge gathers the light on every other row of its column "
+            "for one row time: a stripe along the columns that cross something bright, the same "
+            "above it as below, and strongest in short exposures. Among the sensor's "
+            "imperfections, so off with them.")
         .def("set_sensor_prnu",
              &HandleType::set_sensor_prnu,
              py::arg("prnu"),
@@ -500,6 +514,10 @@ inline void bind_camera_model_handle(py::module_& m)
         .def("sensor_column_noise",
              &HandleType::sensor_column_noise,
              "The sensor's column noise, in e- RMS. See set_sensor_column_noise().")
+        .def("sensor_frame_transfer_row_time",
+             &HandleType::sensor_frame_transfer_row_time,
+             "The time the sensor takes to shift its image by one row, in Second: 0 for one that "
+             "does not smear. See set_sensor_frame_transfer_row_time().")
         .def("sensor_prnu",
              &HandleType::sensor_prnu,
              "The standard deviation of each pixel's gain. See set_sensor_prnu().")

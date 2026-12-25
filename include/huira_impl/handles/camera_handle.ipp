@@ -475,6 +475,19 @@ void CameraModelHandle<TSpectral>::set_sensor_column_noise(float column_noise) c
 }
 
 /**
+ * @brief Set the sensor's frame-transfer smear, by the time it takes to shift its image by one
+ * row: every pixel of a column gains that time's worth of the light on the rest of the column.
+ * 0 by default, for a sensor that does not smear. See
+ * SensorModel::set_frame_transfer_row_time().
+ * @param row_time The time to shift the image by one row
+ */
+template <IsSpectral TSpectral>
+void CameraModelHandle<TSpectral>::set_sensor_frame_transfer_row_time(units::Second row_time) const
+{
+    this->get_()->sensor_->set_frame_transfer_row_time(row_time);
+}
+
+/**
  * @brief Set the sensor's PRNU: the standard deviation of each pixel's gain (0.01 is 1%), a fixed
  * pattern made from the noise seed. 0 by default. See SensorModel::set_prnu().
  * @param prnu The standard deviation of each pixel's gain
@@ -722,6 +735,14 @@ template <IsSpectral TSpectral>
 float CameraModelHandle<TSpectral>::sensor_column_noise() const
 {
     return this->get_()->sensor_->column_noise();
+}
+
+/// Get the time the sensor takes to shift its image by one row, 0 for one that does not smear.
+/// See set_sensor_frame_transfer_row_time().
+template <IsSpectral TSpectral>
+units::Second CameraModelHandle<TSpectral>::sensor_frame_transfer_row_time() const
+{
+    return this->get_()->sensor_->frame_transfer_row_time();
 }
 
 /// Get the sensor's PRNU: the standard deviation of each pixel's gain. See set_sensor_prnu().
