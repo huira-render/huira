@@ -29,7 +29,10 @@
     },
     "fftw3",
     "glm",
-    "libjpeg-turbo",
+    {
+      "name": "libjpeg-turbo",
+      "features": [ "turbojpeg" ]
+    },
     "libpng",
     "nlohmann-json",
     "tbb",
