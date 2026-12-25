@@ -670,10 +670,54 @@ inline void bind_scene(py::module_& m)
              &SceneType::new_bsdf_lommel_seeliger,
              py::arg("name") = "",
              "Create a Lommel-Seeliger BSDF")
-        .def("new_bsdf_mcewen",
-             &SceneType::new_bsdf_mcewen,
-             py::arg("name") = "",
-             "Create a McEwen BSDF")
+        .def(
+            "new_bsdf_mcewen",
+            [](SceneType& self,
+               const std::string& name,
+               const py::object& phase_angles,
+               const py::object& phase_function,
+               const py::object& reference_phase) {
+                const int given = (phase_angles.is_none() ? 0 : 1) +
+                                  (phase_function.is_none() ? 0 : 1) +
+                                  (reference_phase.is_none() ? 0 : 1);
+                if (given == 0) {
+                    return self.new_bsdf_mcewen(name);
+                }
+                if (given != 3) {
+                    throw py::value_error("new_bsdf_mcewen - A phase function needs "
+                                          "phase_angles, phase_function and reference_phase "
+                                          "together");
+                }
+                std::vector<units::Radian> angles;
+                for (const py::handle angle : phase_angles) {
+                    angles.push_back(detail::unit_from_py<units::Radian>(
+                        py::reinterpret_borrow<py::object>(angle)));
+                }
+                std::vector<float> values;
+                for (const py::handle value : phase_function) {
+                    values.push_back(value.cast<float>());
+                }
+                return self.new_bsdf_mcewen(
+                    angles, values, detail::unit_from_py<units::Radian>(reference_phase), name);
+            },
+            py::arg("name") = "",
+            py::kw_only(),
+            py::arg("phase_angles") = py::none(),
+            py::arg("phase_function") = py::none(),
+            py::arg("reference_phase") = py::none(),
+            "Create a McEwen (lunar-Lambert) BSDF, which blends Lambert's law with "
+            "Lommel-Seeliger's by the phase angle. The three keyword arguments are optional "
+            "and must be given together. They define a tabulated phase function Phi. "
+            "phase_angles is a sequence of increasing angles from 0 to 180 degrees (any angle "
+            "unit, e.g. Degree). phase_function is the value of Phi at each of those angles. "
+            "Only its ratios are used, so its scale does not matter. reference_phase is the "
+            "angle at which Phi is normalized. The albedo at phase angle g is then the "
+            "material's albedo times Phi(g) / Phi(reference_phase). Phi is interpolated "
+            "linearly and held at its end values. Without the three arguments there is no "
+            "phase function and the material's albedo applies at every phase angle. For a map "
+            "of I/F at a standard geometry, reference_phase is that geometry's phase angle, "
+            "and the albedo is the map's value divided by the model's I/F for unit albedo "
+            "there (0.904 for incidence 30, emission 0 and phase 30 degrees).")
         .def("new_bsdf_null",
              &SceneType::new_bsdf_null,
              py::arg("name") = "",

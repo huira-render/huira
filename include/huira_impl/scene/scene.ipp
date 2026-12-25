@@ -1000,6 +1000,20 @@ BSDFHandle<TSpectral> Scene<TSpectral>::new_bsdf_mcewen(std::string name)
     return add_bsdf(bsdf_shared, name);
 }
 
+/// A McEwen BSDF with a phase function: the surface's albedo at phase angle g is the material's
+/// times Phi(g) / Phi(reference_phase), with Phi given as a table. See McEwenBSDF.
+template <IsSpectral TSpectral>
+BSDFHandle<TSpectral>
+Scene<TSpectral>::new_bsdf_mcewen(const std::vector<units::Radian>& phase_angles,
+                                  const std::vector<float>& phase_function,
+                                  units::Radian reference_phase,
+                                  std::string name)
+{
+    auto bsdf_shared =
+        std::make_shared<McEwenBSDF<TSpectral>>(phase_angles, phase_function, reference_phase);
+    return add_bsdf(bsdf_shared, name);
+}
+
 template <IsSpectral TSpectral>
 BSDFHandle<TSpectral> Scene<TSpectral>::new_bsdf_null(std::string name)
 {
