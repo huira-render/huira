@@ -521,6 +521,13 @@ class SensorModel {
     /// was made from, so that it is made again only when that changes. Made from the noise seed,
     /// so a copy of the sensor, with a seed of its own, makes its own.
     struct FixedPatternCache {
+        FixedPatternCache() = default;
+        ~FixedPatternCache() = default;
+        FixedPatternCache(const FixedPatternCache&) = delete;
+        FixedPatternCache& operator=(const FixedPatternCache&) = delete;
+        FixedPatternCache(FixedPatternCache&&) = delete;
+        FixedPatternCache& operator=(FixedPatternCache&&) = delete;
+
         std::mutex mutex;
         std::shared_ptr<const Image<float>> map;
         std::array<double, 7> key{};

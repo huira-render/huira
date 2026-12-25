@@ -32,6 +32,11 @@ class RootFrameNode final : public FrameNode<TSpectral> {
     RootFrameNode(Scene<TSpectral>* scene);
     ~RootFrameNode() override = default;
 
+    RootFrameNode(const RootFrameNode&) = delete;
+    RootFrameNode& operator=(const RootFrameNode&) = delete;
+    RootFrameNode(RootFrameNode&&) = delete;
+    RootFrameNode& operator=(RootFrameNode&&) = delete;
+
     std::string type() const override { return "RootFrameNode"; }
 
   protected:

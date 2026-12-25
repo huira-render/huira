@@ -151,8 +151,7 @@ class SatRec {
     // a class in a header can't hold one as a member: GCC warns that it then has a different type
     // in every source file (-Wsubobject-linkage). It is trivially copyable, so it is kept as its
     // bytes, which are copied into a local elsetrec to propagate it.
-    alignas(detail::vallado::elsetrec)
-        std::array<std::byte, sizeof(detail::vallado::elsetrec)> record_{};
+    std::array<std::byte, sizeof(detail::vallado::elsetrec)> record_{};
 
     // Reads catalogs of element sets with the factories above, which don't log their errors
     friend struct detail::ElementSetReader;

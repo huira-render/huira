@@ -28,6 +28,7 @@
 
 #if defined(_MSC_VER) && !defined(__clang__)
 #pragma warning(push, 0)
+#pragma warning(disable : 4701)
 #elif defined(__clang__)
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Weverything"

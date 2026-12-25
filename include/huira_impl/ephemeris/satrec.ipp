@@ -32,6 +32,7 @@ static_assert(std::is_trivially_copyable_v<vallado::elsetrec>,
  * error for each.
  */
 struct InvalidElementSet : std::runtime_error {
+    InvalidElementSet() = delete;
     using std::runtime_error::runtime_error;
 };
 

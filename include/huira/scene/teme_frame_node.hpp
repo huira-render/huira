@@ -35,6 +35,11 @@ class TemeFrameNode final : public FrameNode<TSpectral> {
     TemeFrameNode(Scene<TSpectral>* scene);
     ~TemeFrameNode() override = default;
 
+    TemeFrameNode(const TemeFrameNode&) = delete;
+    TemeFrameNode& operator=(const TemeFrameNode&) = delete;
+    TemeFrameNode(TemeFrameNode&&) = delete;
+    TemeFrameNode& operator=(TemeFrameNode&&) = delete;
+
     std::string type() const override { return "TemeFrameNode"; }
 
   protected:
