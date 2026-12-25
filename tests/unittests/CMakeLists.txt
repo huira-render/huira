@@ -262,6 +262,16 @@ foreach(test_name test_satrec test_satrec_omm test_element_set_catalog)
     )
 endforeach()
 
+# These tests start threads of their own, which coverage_one_thread.cpp's limit on TBB doesn't
+# reach. They count coverage atomically, so that no count is lost. The other tests don't, as atomic
+# counters make the ones that render take 4 to 5 times as long. Add any test that uses std::thread.
+if(HUIRA_COVERAGE AND (CMAKE_CXX_COMPILER_ID STREQUAL "GNU" OR
+   (CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND NOT WIN32)))
+    foreach(test_name test_satrec test_sensor_readout)
+        target_compile_options(${test_name} PRIVATE -fprofile-update=atomic)
+    endforeach()
+endif()
+
 
 #############################
 ### Coverage Target Setup ###
