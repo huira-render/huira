@@ -637,7 +637,12 @@ inline void bind_scene(py::module_& m)
              py::arg("b"),
              py::arg("c"),
              py::arg("name") = "",
-             "Create a Hapke BSDF")
+             "Create a Hapke BSDF (the five-parameter model), whose material's albedo is the "
+             "single scattering albedo. h and B0 are the width and amplitude of the opposition "
+             "surge. b, within (-1, 1), is the asymmetry of each lobe of the double "
+             "Henyey-Greenstein phase function, and c, from -1 to 1, divides the scattering "
+             "between the lobes as Hapke (2012) writes it: (1 + c) / 2 in the lobe that peaks "
+             "at zero phase (backward, for b > 0) and (1 - c) / 2 in the other.")
         .def("new_bsdf_lambertian",
              &SceneType::new_bsdf_lambertian,
              py::arg("name") = "",

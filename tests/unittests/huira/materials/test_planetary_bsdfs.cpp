@@ -266,12 +266,13 @@ TEST_CASE("A Hapke surface reflects as Hapke's model", "[materials][bsdf]")
     // Each channel's albedo is its own single scattering albedo, from black to one that absorbs
     // nothing, and the model is not linear in it.
     const RGB albedo{1.f, 0.6f, 0.f};
-    const std::array<ref::HapkeParameters, 5> models{{
-        {0.0, 0.06, 1.0, 0.3, 0.6}, // a narrow surge, scattering back
-        {0.0, 0.4, 0.5, -0.2, 0.2}, // a broad surge, and b < 0: the lobes swap
-        {0.0, 0.01, 2.0, 0.8, 1.0}, // a sharp surge, and one strong lobe
-        {0.0, 0.0, 1.0, 0.0, 0.0},  // no surge (h = 0), isotropic
-        {0.0, 0.2, 0.0, 0.95, 0.5}, // no surge (B0 = 0), sharp lobes both ways
+    const std::array<ref::HapkeParameters, 6> models{{
+        {0.0, 0.06, 1.0, 0.3, 0.3},  // a narrow surge, scattering mostly back
+        {0.0, 0.4, 0.5, -0.2, -0.6}, // a broad surge, and b < 0: the lobes swap
+        {0.0, 0.01, 2.0, 0.8, 1.0},  // a sharp surge, and one strong lobe, backward
+        {0.0, 0.3, 1.0, 0.5, -1.0},  // one lobe, forward
+        {0.0, 0.0, 1.0, 0.0, 0.0},   // no surge (h = 0), isotropic
+        {0.0, 0.2, 0.0, 0.95, 0.0},  // no surge (B0 = 0), sharp lobes both ways, equally
     }};
     const Interaction<RGB> isect = surface();
     for (const ref::HapkeParameters& m : models) {
@@ -292,6 +293,50 @@ TEST_CASE("A Hapke surface reflects as Hapke's model", "[materials][bsdf]")
             }
         }
     }
+}
+
+TEST_CASE("Hapke's c divides the particles' scattering between a backward and a forward lobe",
+          "[materials][bsdf]")
+{
+    // With faint particles and no surge, only single scattering is left: f = LS p(g). The
+    // phase function is Hapke's (2012): (1 + c) / 2 of the Henyey-Greenstein lobe that peaks at
+    // zero phase, and (1 - c) / 2 of its mirror image. The lobes are written out here, so that
+    // this does not depend on the reference's reading of c.
+    const double b = 0.4;
+    const auto lobe = [&](double cos_g) {
+        return (1.0 - b * b) / std::pow(1.0 - 2.0 * b * cos_g + b * b, 1.5);
+    };
+    const LommelSeeligerBSDF<RGB> lommel_seeliger;
+    const Interaction<RGB> isect = surface();
+    const ShadingParams<RGB> faint = shading(RGB{1e-5f});
+    struct Case {
+        float c;
+        double backward;
+        double forward;
+    };
+    for (const Case& k : {Case{1.f, 1.0, 0.0},
+                          Case{0.f, 0.5, 0.5},
+                          Case{-1.f, 0.0, 1.0},
+                          Case{0.32f, 0.66, 0.34}}) {
+        const HapkeBSDF<RGB> hapke(0.f, 0.f, static_cast<float>(b), k.c);
+        for (const Angles& a : angle_sets()) {
+            const double cos_g = std::cos(ref::phase_angle(a.i, a.e, a.azimuth));
+            const double p = k.backward * lobe(cos_g) + k.forward * lobe(-cos_g);
+            const double ls = lommel_seeliger.eval(a.wo(isect), a.wi(isect), isect, faint)[1];
+            INFO("c " << k.c << "; i " << a.i << ", e " << a.e << ", azimuth " << a.azimuth);
+            CHECK(close(hapke.eval(a.wo(isect), a.wi(isect), isect, faint)[1], ls * p, 2e-4));
+        }
+    }
+    // So a surface of backscattering particles (c > 0, as the Moon's) is brighter seen from the
+    // light's side than from across it, and one of forward scattering particles the reverse:
+    const Vec3<float> wi = direction(isect, 1.4, 0.0);
+    const Vec3<float> same_side = direction(isect, 1.4, 0.2);
+    const Vec3<float> across = direction(isect, 1.4, std::numbers::pi - 0.2);
+    const HapkeBSDF<RGB> backward(0.f, 0.f, 0.4f, 0.5f);
+    const HapkeBSDF<RGB> forward(0.f, 0.f, 0.4f, -0.5f);
+    CHECK(backward.eval(same_side, wi, isect, faint)[1] >
+          backward.eval(across, wi, isect, faint)[1]);
+    CHECK(forward.eval(same_side, wi, isect, faint)[1] < forward.eval(across, wi, isect, faint)[1]);
 }
 
 TEST_CASE("Hapke's and McEwen's surfaces resolve phase angles near opposition", "[materials][bsdf]")
@@ -385,15 +430,15 @@ TEST_CASE("Hapke's parameters are checked when the BSDF is made", "[materials][b
     CHECK_THROWS(HapkeBSDF<RGB>(0.06f, 1.f, 1.f, 0.5f));
     CHECK_THROWS(HapkeBSDF<RGB>(0.06f, 1.f, -1.f, 0.5f));
     CHECK_THROWS(HapkeBSDF<RGB>(0.06f, 1.f, NaN, 0.5f));
-    // c is from 0 to 1:
-    CHECK_THROWS(HapkeBSDF<RGB>(0.06f, 1.f, 0.3f, -0.1f));
+    // c is from -1 to 1:
+    CHECK_THROWS(HapkeBSDF<RGB>(0.06f, 1.f, 0.3f, -1.1f));
     CHECK_THROWS(HapkeBSDF<RGB>(0.06f, 1.f, 0.3f, 1.1f));
     CHECK_THROWS(HapkeBSDF<RGB>(0.06f, 1.f, 0.3f, NaN));
 
     // and the limits themselves are allowed:
     CHECK_NOTHROW(HapkeBSDF<RGB>(0.f, 0.f, 0.f, 0.f));
     CHECK_NOTHROW(HapkeBSDF<RGB>(1e3f, 1e3f, 0.999f, 1.f));
-    CHECK_NOTHROW(HapkeBSDF<RGB>(0.06f, 1.f, -0.999f, 0.5f));
+    CHECK_NOTHROW(HapkeBSDF<RGB>(0.06f, 1.f, -0.999f, -1.f));
 
     // as they are through the scene:
     Scene<RGB> scene;

@@ -44,13 +44,14 @@ int main()
     //   - Lommel-Seeliger: single scattering in a dark, dusty medium; no limb darkening
     //   - McEwen: blends Lommel-Seeliger and Lambert with phase angle, as fits the Moon
     //   - Hapke: the five-parameter regolith model. h and B0 are the width and amplitude of the
-    //     opposition surge; b and c the asymmetry and forward/backward fraction of its
-    //     double Henyey-Greenstein phase function. (These values are illustrative, of the order
-    //     reported for lunar regolith.) Its albedo is the single scattering albedo.
+    //     opposition surge; b is the asymmetry of each lobe of its double Henyey-Greenstein
+    //     phase function, and c, from -1 to 1, divides the scattering between the backward
+    //     lobe, (1 + c) / 2, and the forward one. (These values are illustrative, of the
+    //     order reported for lunar regolith.) Its albedo is the single scattering albedo.
     const float h = 0.06f;
     const float B0 = 1.0f;
     const float b = 0.25f;
-    const float c = 0.6f;
+    const float c = 0.2f;
     std::vector<std::pair<std::string, huira::BSDFHandle<TSpectral>>> bsdfs = {
         {"lambertian", scene.new_bsdf_lambertian()},
         {"oren_nayar", scene.new_bsdf_oren_nayar()},

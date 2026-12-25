@@ -83,17 +83,18 @@ struct HapkeParameters {
     double h;  ///< Width of the opposition surge
     double b0; ///< Amplitude of the opposition surge
     double b;  ///< Asymmetry of each Henyey-Greenstein lobe, from -1 to 1
-    double c;  ///< Weight of the backscattering lobe, from 0 to 1
+    double c;  ///< Partition between the backward and forward lobes, from -1 to 1
 };
 
-/// A double Henyey-Greenstein phase function of the phase angle g: a lobe of asymmetry b that
-/// peaks toward the light (at g = 0, for b > 0), weighted c, and its mirror image, which peaks
-/// away from it, weighted 1 - c. Each lobe averages to 1 over the sphere, so their mix does.
+/// The double Henyey-Greenstein phase function of the phase angle g, as Hapke (2012) writes it:
+/// a lobe of asymmetry b that peaks toward the light (at g = 0, for b > 0), weighted
+/// (1 + c) / 2, and its mirror image, which peaks away from it, weighted (1 - c) / 2. Each lobe
+/// averages to 1 over the sphere, so their mix does.
 inline double double_henyey_greenstein(double b, double c, double g)
 {
     const double back = (1.0 - b * b) / std::pow(1.0 - 2.0 * b * std::cos(g) + b * b, 1.5);
     const double forward = (1.0 - b * b) / std::pow(1.0 + 2.0 * b * std::cos(g) + b * b, 1.5);
-    return c * back + (1.0 - c) * forward;
+    return 0.5 * (1.0 + c) * back + 0.5 * (1.0 - c) * forward;
 }
 
 /// Hapke's (1981) approximation to Chandrasekhar's H function for isotropic scatterers of single

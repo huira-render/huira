@@ -83,7 +83,7 @@ TEST_CASE("The reference's double Henyey-Greenstein phase function averages to 1
 {
     // (1/2) int_0^pi p(g) sin(g) dg = 1, in cos(g), where a strongly peaked lobe is smooth:
     for (double b : {0.0, 0.2, 0.5, 0.8}) {
-        for (double c : {0.0, 0.3, 1.0}) {
+        for (double c : {-1.0, -0.3, 0.0, 0.3, 1.0}) {
             const double mean =
                 0.5 *
                 simpson([&](double x) { return double_henyey_greenstein(b, c, std::acos(x)); },
@@ -94,9 +94,9 @@ TEST_CASE("The reference's double Henyey-Greenstein phase function averages to 1
             CHECK(close(mean, 1.0, 1e-6));
         }
     }
-    // c weights the lobe that scatters back toward the light:
+    // c > 0 favors the lobe that scatters back toward the light, and c < 0 the other:
     CHECK(double_henyey_greenstein(0.5, 1.0, 0.0) > double_henyey_greenstein(0.5, 1.0, PI));
-    CHECK(double_henyey_greenstein(0.5, 0.0, 0.0) < double_henyey_greenstein(0.5, 0.0, PI));
+    CHECK(double_henyey_greenstein(0.5, -1.0, 0.0) < double_henyey_greenstein(0.5, -1.0, PI));
 }
 
 TEST_CASE("The reference's opposition surge and H function have their defining values",
@@ -173,4 +173,23 @@ TEST_CASE("The reference's Hapke model reduces to its parts", "[reference]")
     CHECK(close(hapke(surge, i, i, 0.0) - hapke(flat, i, i, 0.0),
                 lommel_seeliger(0.4, i, i) * 1.5 * double_henyey_greenstein(0.3, 0.6, 0.0),
                 1e-12));
+}
+
+TEST_CASE("The reference's double Henyey-Greenstein function is Hapke's", "[reference]")
+{
+    // c = 1 is the lobe that peaks at zero phase alone, c = -1 its mirror image alone, and c = 0
+    // their mean; isotropic lobes (b = 0) give 1 whatever c is.
+    const double b = 0.3;
+    const double peak = (1.0 - b * b) / std::pow(1.0 - b, 3.0);
+    const double trough = (1.0 - b * b) / std::pow(1.0 + b, 3.0);
+    CHECK(close(double_henyey_greenstein(b, 1.0, 0.0), peak, 1e-12));
+    CHECK(close(double_henyey_greenstein(b, 1.0, PI), trough, 1e-12));
+    CHECK(close(double_henyey_greenstein(b, -1.0, 0.0), trough, 1e-12));
+    CHECK(close(double_henyey_greenstein(b, -1.0, PI), peak, 1e-12));
+    CHECK(close(
+        double_henyey_greenstein(b, 0.0, 0.7), double_henyey_greenstein(b, 0.0, PI - 0.7), 1e-12));
+    CHECK(close(double_henyey_greenstein(b, 0.0, 0.0), 0.5 * (peak + trough), 1e-12));
+    for (double c : {-1.0, -0.2, 0.0, 0.6, 1.0}) {
+        CHECK(close(double_henyey_greenstein(0.0, c, 1.1), 1.0, 1e-12));
+    }
 }
