@@ -26,6 +26,9 @@ target_compile_definitions(huira INTERFACE
     $<BUILD_INTERFACE:HUIRA_DEFAULT_DATA_DIR="${HUIRA_DATA_DIR_BUILD}">
 )
 
+include(CustomCondaCheck)
+huira_check_conda_environment()
+
 # Find dependencies (in order):
 find_package(assimp CONFIG REQUIRED)
 
