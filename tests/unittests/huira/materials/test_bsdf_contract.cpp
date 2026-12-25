@@ -65,10 +65,26 @@ std::vector<Case> cases()
          std::make_shared<McEwenBSDF<RGB>>(),
          shading(albedo, 0.5f, 0.f),
          {true, true, false, false}},
+        // With a phase function that surges toward zero phase, the albedo is capped lower:
+        {"McEwen, with a phase function",
+         std::make_shared<McEwenBSDF<RGB>>(std::vector<units::Radian>{units::Degree(0.0),
+                                                                      units::Degree(10.0),
+                                                                      units::Degree(60.0),
+                                                                      units::Degree(180.0)},
+                                           std::vector<float>{3.f, 2.f, 1.f, 0.2f},
+                                           units::Degree(60.0)),
+         shading(albedo, 0.5f, 0.f),
+         {true, true, false, false}},
         // Hapke's model does not conserve energy: its opposition surge adds light near zero
         // phase, and its approximate H function overestimates multiple scattering. With a single
         // scattering albedo of 1 it reflects up to 10% more light than it receives here.
         {"Hapke", hapke, shading(albedo, 0.5f, 0.f), {true, true, false, false}, false},
+        // The same with Hapke's macroscopic roughness, at a mean slope of 25 degrees:
+        {"Hapke, rough",
+         std::make_shared<HapkeBSDF<RGB>>(0.06f, 1.f, 0.3f, 0.6f, units::Degree(25.0)),
+         shading(albedo, 0.5f, 0.f),
+         {true, true, false, false},
+         false},
         {"Cook-Torrance, dielectric",
          cook_torrance,
          shading(albedo, 0.5f, 0.f),

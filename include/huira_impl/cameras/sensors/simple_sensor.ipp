@@ -26,7 +26,8 @@ namespace huira {
  * quantum efficiency, the selected filter's transmission and, if it has one, its flat (the
  * pixel's response relative to the principal point's), and the pixel's own gain (PRNU, if set),
  * signal electrons, to which the dark current's electrons are added (the pixel's own, from the
- * dark current map, if one is set, and its own as a hot pixel, if it is one). With
+ * dark current map, if one is set, and its own as a hot pixel, if it is one), and the
+ * frame-transfer smear's, if the sensor has one (see set_frame_transfer_row_time()). With
  * noise simulated, the electrons collected are drawn from a Poisson distribution of that mean (shot
  * noise); without, they are the mean. They are clamped to the full well, and the read noise is
  * added, with the row's and the column's noise (with noise simulated; see set_row_noise() and
@@ -39,8 +40,8 @@ namespace huira {
  * Two switches leave parts out. Turning noise off (enable_noise()) removes what is random:
  * shot noise, read noise, and row and column noise. Turning imperfections off
  * (enable_imperfections()) removes what is the same in every frame: the dark current (the single
- * value, the map and hot pixels), PRNU, the selected filter's flat, and the bias map, leaving
- * the bias level. Each is applied whatever the other is.
+ * value, the map and hot pixels), PRNU, the selected filter's flat, the frame-transfer smear,
+ * and the bias map, leaving the bias level. Each is applied whatever the other is.
  *
  * A pixel whose received power is not finite (NaN or infinite) has no meaningful response: it
  * reads out as NaN, which the image writers record as missing data, and a warning gives the
@@ -131,6 +132,38 @@ void SimpleSensor<TSpectral>::readout(FrameBuffer<TSpectral>& fb, units::Second 
     const std::uint64_t readout_number = this->next_readout_number_();
     const int width = received_power.width();
 
+    // Frame-transfer smear: each pixel's charge passes every other row of its column, for one
+    // row time each, on its way in before the exposure and out after it. So each column's
+    // signal electrons per second, gathered as the signal's are, are added up here, and each of
+    // its pixels gains the row time's worth of the rest of the column. Values that are not
+    // finite are left out: their pixels read out as missing themselves.
+    const double row_time = imperfections ? this->config_.frame_transfer_row_time.to_si() : 0.0;
+    const auto signal_rate = [&](int x, int y) {
+        TSpectral rate = received_power(x, y) / photon_energy * response;
+        if (flat != nullptr) {
+            rate = rate * (*flat)(x, y);
+        }
+        if (prnu_gains != nullptr) {
+            rate = rate * (*prnu_gains)(x, y);
+        }
+        return rate;
+    };
+    std::vector<TSpectral> column_rate;
+    if (row_time > 0.0) {
+        column_rate.assign(static_cast<std::size_t>(width), TSpectral{0.f});
+        for (int y = 0; y < received_power.height(); ++y) {
+            for (int x = 0; x < width; ++x) {
+                const TSpectral rate = signal_rate(x, y);
+                TSpectral& column = column_rate[static_cast<std::size_t>(x)];
+                for (std::size_t c = 0; c < TSpectral::size(); ++c) {
+                    if (std::isfinite(rate[c])) {
+                        column[c] += rate[c];
+                    }
+                }
+            }
+        }
+    }
+
     // Each column's noise for this readout, from the columns' own random numbers:
     std::vector<double> column_noise_e(static_cast<std::size_t>(width), 0.0);
     if (column_noise > 0.0) {
@@ -183,6 +216,18 @@ void SimpleSensor<TSpectral>::readout(FrameBuffer<TSpectral>& fb, units::Second 
 
                     const double shared_noise_e =
                         row_noise_e + column_noise_e[static_cast<std::size_t>(x)];
+
+                    if (row_time > 0.0) {
+                        // The rest of the column's signal, for one row time:
+                        const TSpectral own = signal_rate(x, y);
+                        TSpectral others = column_rate[static_cast<std::size_t>(x)];
+                        for (std::size_t c = 0; c < TSpectral::size(); ++c) {
+                            if (std::isfinite(own[c])) {
+                                others[c] = std::max(others[c] - own[c], 0.f); // 0: rounding
+                            }
+                        }
+                        electrons += others * static_cast<float>(row_time);
+                    }
 
                     if constexpr (std::is_same_v<TSpectral, RGB>) {
                         RGB value;

@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace reference::photometry {
 
@@ -83,17 +84,18 @@ struct HapkeParameters {
     double h;  ///< Width of the opposition surge
     double b0; ///< Amplitude of the opposition surge
     double b;  ///< Asymmetry of each Henyey-Greenstein lobe, from -1 to 1
-    double c;  ///< Weight of the backscattering lobe, from 0 to 1
+    double c;  ///< Partition between the backward and forward lobes, from -1 to 1
 };
 
-/// A double Henyey-Greenstein phase function of the phase angle g: a lobe of asymmetry b that
-/// peaks toward the light (at g = 0, for b > 0), weighted c, and its mirror image, which peaks
-/// away from it, weighted 1 - c. Each lobe averages to 1 over the sphere, so their mix does.
+/// The double Henyey-Greenstein phase function of the phase angle g, as Hapke (2012) writes it:
+/// a lobe of asymmetry b that peaks toward the light (at g = 0, for b > 0), weighted
+/// (1 + c) / 2, and its mirror image, which peaks away from it, weighted (1 - c) / 2. Each lobe
+/// averages to 1 over the sphere, so their mix does.
 inline double double_henyey_greenstein(double b, double c, double g)
 {
     const double back = (1.0 - b * b) / std::pow(1.0 - 2.0 * b * std::cos(g) + b * b, 1.5);
     const double forward = (1.0 - b * b) / std::pow(1.0 + 2.0 * b * std::cos(g) + b * b, 1.5);
-    return c * back + (1.0 - c) * forward;
+    return 0.5 * (1.0 + c) * back + 0.5 * (1.0 - c) * forward;
 }
 
 /// Hapke's (1981) approximation to Chandrasekhar's H function for isotropic scatterers of single
@@ -123,6 +125,73 @@ inline double hapke(const HapkeParameters& p, double i, double e, double g)
         (1.0 + hapke_opposition(p.b0, p.h, g)) * double_henyey_greenstein(p.b, p.c, g);
     const double multiple = hapke_h(std::cos(i), p.w) * hapke_h(std::cos(e), p.w) - 1.0;
     return lommel_seeliger(p.w, i, e) * (single + multiple);
+}
+
+/// Hapke's (1984) correction for macroscopic roughness, for a surface whose unresolved facets
+/// have a mean slope angle theta_bar (above 0): the effective cosines of incidence and
+/// emission, and the shadowing function S. psi is the azimuth between the directions to the
+/// light and to the observer.
+struct HapkeRoughSurface {
+    double mu0_e;
+    double mu_e;
+    double s;
+};
+
+/// Written as Hapke gives it, in two cases: the incidence angle at most the emission angle, and
+/// above it. With chi = 1 / sqrt(1 + pi tan^2(theta_bar)), E1(x) = exp(-(2 / pi) cot(theta_bar)
+/// cot(x)), E2(x) = exp(-(1 / pi) cot^2(theta_bar) cot^2(x)) and f(psi) = exp(-2 tan(psi / 2)).
+inline HapkeRoughSurface hapke_rough_surface(double theta_bar, double i, double e, double psi)
+{
+    const double t = std::tan(theta_bar);
+    const double chi = 1.0 / std::sqrt(1.0 + PI * t * t);
+    // The cotangent, infinite along the normal, where E1 and E2 are then 0:
+    const auto cot = [](double x) {
+        return std::sin(x) > 0.0 ? std::cos(x) / std::sin(x)
+                                 : std::numeric_limits<double>::infinity();
+    };
+    const auto e1 = [&](double x) { return std::exp(-2.0 / PI * cot(x) / t); };
+    const auto e2 = [&](double x) { return std::exp(-cot(x) * cot(x) / (PI * t * t)); };
+    const double f = std::exp(-2.0 * std::tan(psi / 2.0));
+    const double sin2 = std::sin(psi / 2.0) * std::sin(psi / 2.0);
+    // The effective cosines with the other direction overhead, mu0_e(0) and mu_e(0):
+    const double mu0_e0 = chi * (std::cos(i) + std::sin(i) * t * e2(i) / (2.0 - e1(i)));
+    const double mu_e0 = chi * (std::cos(e) + std::sin(e) * t * e2(e) / (2.0 - e1(e)));
+
+    HapkeRoughSurface r{};
+    if (i <= e) {
+        const double d = 2.0 - e1(e) - psi / PI * e1(i);
+        r.mu0_e =
+            chi * (std::cos(i) + std::sin(i) * t * (std::cos(psi) * e2(e) + sin2 * e2(i)) / d);
+        r.mu_e = chi * (std::cos(e) + std::sin(e) * t * (e2(e) - sin2 * e2(i)) / d);
+        r.s = r.mu_e / mu_e0 * std::cos(i) / mu0_e0 * chi /
+              (1.0 - f + f * chi * std::cos(i) / mu0_e0);
+    } else {
+        const double d = 2.0 - e1(i) - psi / PI * e1(e);
+        r.mu0_e = chi * (std::cos(i) + std::sin(i) * t * (e2(i) - sin2 * e2(e)) / d);
+        r.mu_e = chi * (std::cos(e) + std::sin(e) * t * (std::cos(psi) * e2(i) + sin2 * e2(e)) / d);
+        r.s =
+            r.mu_e / mu_e0 * std::cos(i) / mu0_e0 * chi / (1.0 - f + f * chi * std::cos(e) / mu_e0);
+    }
+    return r;
+}
+
+/// Hapke's model of a rough particulate surface: hapke() with the effective cosines in place of
+/// cos i and cos e, times the shadowing function,
+///
+///   f cos i = w / (4 pi) mu0_e / (mu0_e + mu_e) ((1 + B(g)) p(g) + H(mu0_e) H(mu_e) - 1) S
+///
+/// for incidence below 90 degrees. The azimuth is between the directions around the normal.
+inline double
+hapke_rough(const HapkeParameters& p, double theta_bar, double i, double e, double azimuth)
+{
+    const double g = phase_angle(i, e, azimuth);
+    const double psi = std::abs(std::remainder(azimuth, 2.0 * PI)); // from 0 to pi
+    const HapkeRoughSurface r = hapke_rough_surface(theta_bar, i, e, psi);
+    const double single =
+        (1.0 + hapke_opposition(p.b0, p.h, g)) * double_henyey_greenstein(p.b, p.c, g);
+    const double multiple = hapke_h(r.mu0_e, p.w) * hapke_h(r.mu_e, p.w) - 1.0;
+    return p.w / (4.0 * PI) * r.mu0_e / (r.mu0_e + r.mu_e) * (single + multiple) * r.s /
+           std::cos(i);
 }
 
 } // namespace reference::photometry

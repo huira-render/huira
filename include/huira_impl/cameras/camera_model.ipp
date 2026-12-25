@@ -3407,6 +3407,13 @@ std::string CameraModel<TSpectral>::describe() const
         out << "none";
     }
     out << ", from the seed\n";
+    out << "  Smear:       ";
+    if (sensor.frame_transfer_row_time().to_si() > 0.0) {
+        out << "frame transfer, " << num(1e6 * sensor.frame_transfer_row_time().to_si())
+            << " us per row\n";
+    } else {
+        out << "none\n";
+    }
     const char* state =
         sensor.noise_enabled()
             ? (sensor.imperfections_enabled() ? "realistic frames"
