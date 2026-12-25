@@ -71,6 +71,14 @@ conda env create -f packaging/environment.yml
 conda activate huira_env
 ```
 
+If you already have a `huira_env` from an earlier version of *Huira*, update it instead, as the
+dependencies may have changed:
+```bash
+conda env update -n huira_env -f packaging/environment.yml
+```
+Do this whenever you pull changes to `packaging/environment.yml`, or if CMake can't find a
+dependency. Then configure again in an empty build directory.
+
 ### Step 3: Compilation Process
 ```bash
 mkdir build && cd build
