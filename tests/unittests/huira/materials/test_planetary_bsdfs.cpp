@@ -414,6 +414,113 @@ TEST_CASE("A Hapke surface with black particles reflects nothing, and one with i
     }
 }
 
+TEST_CASE("A rough Hapke surface reflects as Hapke's model with his roughness correction",
+          "[materials][bsdf]")
+{
+    // Against the reference, which writes the correction as Hapke (1984) does, in two cases by
+    // which of the incidence and emission angles is larger, and takes the azimuth from the
+    // angles; the BSDF has one case and takes it from the directions.
+    const RGB albedo{1.f, 0.6f, 0.05f};
+    const std::array<ref::HapkeParameters, 3> models{{
+        {0.0, 0.07, 1.7, 0.24, 0.32}, // of the order of the Moon's
+        {0.0, 0.0, 0.0, 0.0, 0.0},    // isotropic particles and no surge
+        {0.0, 0.3, 1.0, -0.4, -0.5},  // a broad surge, scattering forward
+    }};
+    const Interaction<RGB> isect = surface();
+    for (double degrees : {5.0, 23.4, 40.0}) {
+        const double theta_bar = degrees * std::numbers::pi / 180.0;
+        for (const ref::HapkeParameters& m : models) {
+            const HapkeBSDF<RGB> bsdf(static_cast<float>(m.h),
+                                      static_cast<float>(m.b0),
+                                      static_cast<float>(m.b),
+                                      static_cast<float>(m.c),
+                                      units::Degree(degrees));
+            for (const Angles& a : angle_sets()) {
+                const RGB f = bsdf.eval(a.wo(isect), a.wi(isect), isect, shading(albedo));
+                INFO("mean slope " << degrees << " degrees, h " << m.h << ", B0 " << m.b0 << ", b "
+                                   << m.b << ", c " << m.c << "; i " << a.i << ", e " << a.e
+                                   << ", azimuth " << a.azimuth);
+                for (std::size_t c = 0; c < RGB::size(); ++c) {
+                    ref::HapkeParameters channel = m;
+                    channel.w = albedo[c];
+                    const double expected =
+                        ref::hapke_rough(channel, theta_bar, a.i, a.e, a.azimuth);
+                    CHECK(std::abs(f[c] - expected) <= 3e-4 * expected + 1e-9);
+                }
+            }
+        }
+    }
+}
+
+TEST_CASE("A Hapke surface with no mean slope is the smooth one, and a slight slope is close to it",
+          "[materials][bsdf]")
+{
+    const HapkeBSDF<RGB> smooth(0.06f, 1.f, 0.3f, 0.3f);
+    const HapkeBSDF<RGB> none(0.06f, 1.f, 0.3f, 0.3f, units::Degree(0.0));
+    const HapkeBSDF<RGB> slight(0.06f, 1.f, 0.3f, 0.3f, units::Degree(0.5));
+    const Interaction<RGB> isect = surface();
+    const ShadingParams<RGB> params = shading(ALBEDO);
+    for (const Angles& a : angle_sets()) {
+        INFO("i " << a.i << ", e " << a.e << ", azimuth " << a.azimuth);
+        const RGB f = smooth.eval(a.wo(isect), a.wi(isect), isect, params);
+        CHECK(none.eval(a.wo(isect), a.wi(isect), isect, params) == f);
+        const RGB near = slight.eval(a.wo(isect), a.wi(isect), isect, params);
+        for (std::size_t c = 0; c < RGB::size(); ++c) {
+            CHECK(close(near[c], f[c], 1e-2));
+        }
+    }
+}
+
+TEST_CASE("Hapke's roughness casts no shadows at zero phase or under an overhead light, and "
+          "darkens a surface lit from the side",
+          "[materials][bsdf]")
+{
+    // With faint, isotropic particles and no surge, only single scattering is left:
+    // f cos i = w / (4 pi) mu0_e / (mu0_e + mu_e) S.
+    const double w = 1e-5;
+    const ShadingParams<RGB> faint = shading(RGB{static_cast<float>(w)});
+    const double degrees = 23.4; // the Moon's, in Sato et al. (2014)
+    const HapkeBSDF<RGB> rough(0.f, 0.f, 0.f, 0.f, units::Degree(degrees));
+    const HapkeBSDF<RGB> smooth(0.f, 0.f, 0.f, 0.f);
+    const Interaction<RGB> isect = surface();
+
+    // Seen from the light, no facet's shadow shows, and both effective cosines are the same: the
+    // disk is as evenly bright as a smooth one, I/F = w / 8.
+    for (double i : {0.0, 0.5, 1.0, 1.4}) {
+        const Vec3<float> toward = direction(isect, i, 0.3);
+        INFO("i = e = " << i);
+        CHECK(close(std::numbers::pi * rough.eval(toward, toward, isect, faint)[1] * std::cos(i),
+                    w / 8.0,
+                    2e-4));
+    }
+
+    // Under an overhead light S = 1 and the light's effective cosine is chi, the viewer's
+    // eta(e), written out here:
+    const double t = std::tan(degrees * std::numbers::pi / 180.0);
+    const double chi = 1.0 / std::sqrt(1.0 + std::numbers::pi * t * t);
+    const auto eta = [&](double x) {
+        const double q = std::cos(x) / (std::sin(x) * t);
+        return chi * (std::cos(x) + std::sin(x) * t * std::exp(-q * q / std::numbers::pi) /
+                                        (2.0 - std::exp(-2.0 * q / std::numbers::pi)));
+    };
+    const Vec3<float> overhead = direction(isect, 0.0, 0.0);
+    for (double e : {0.3, 0.9, 1.3}) {
+        const Vec3<float> viewer = direction(isect, e, 1.0);
+        const double expected = w / (4.0 * std::numbers::pi) * chi / (chi + eta(e));
+        INFO("e = " << e);
+        CHECK(close(rough.eval(viewer, overhead, isect, faint)[1], expected, 2e-4));
+        // and the same with the light and the viewer exchanged: the BSDF is reciprocal
+        CHECK(close(rough.eval(overhead, viewer, isect, faint)[1], expected, 2e-4));
+    }
+
+    // At the geometry lunar mosaics are normalized to (light at 60 degrees, viewer overhead),
+    // the Moon's roughness takes 8% off the smooth surface's brightness:
+    const Vec3<float> light = direction(isect, std::numbers::pi / 3.0, 0.0);
+    const double ratio = rough.eval(overhead, light, isect, faint)[1] /
+                         static_cast<double>(smooth.eval(overhead, light, isect, faint)[1]);
+    CHECK(std::abs(ratio - 0.9173) < 1e-3);
+}
+
 TEST_CASE("Hapke's parameters are checked when the BSDF is made", "[materials][bsdf]")
 {
     constexpr float NaN = std::numeric_limits<float>::quiet_NaN();
@@ -440,8 +547,21 @@ TEST_CASE("Hapke's parameters are checked when the BSDF is made", "[materials][b
     CHECK_NOTHROW(HapkeBSDF<RGB>(1e3f, 1e3f, 0.999f, 1.f));
     CHECK_NOTHROW(HapkeBSDF<RGB>(0.06f, 1.f, -0.999f, -1.f));
 
+    // The mean slope angle is at least 0 and below 90 degrees, in any unit of angle:
+    CHECK_THROWS(HapkeBSDF<RGB>(0.06f, 1.f, 0.3f, 0.5f, units::Degree(-1.0)));
+    CHECK_THROWS(HapkeBSDF<RGB>(0.06f, 1.f, 0.3f, 0.5f, units::Degree(90.0)));
+    CHECK_THROWS(HapkeBSDF<RGB>(0.06f, 1.f, 0.3f, 0.5f, units::Radian(2.0)));
+    CHECK_THROWS(HapkeBSDF<RGB>(0.06f, 1.f, 0.3f, 0.5f, units::Radian(static_cast<double>(NaN))));
+    CHECK_NOTHROW(HapkeBSDF<RGB>(0.06f, 1.f, 0.3f, 0.5f, units::Degree(0.0)));
+    CHECK_NOTHROW(HapkeBSDF<RGB>(0.06f, 1.f, 0.3f, 0.5f, units::Radian(0.4)));
+    CHECK_NOTHROW(HapkeBSDF<RGB>(0.06f, 1.f, 0.3f, 0.5f, units::Degree(89.0)));
+
     // as they are through the scene:
     Scene<RGB> scene;
     CHECK_THROWS(scene.new_bsdf_hapke(0.06f, -1.f, 0.3f, 0.5f));
     CHECK(scene.new_bsdf_hapke(0.06f, 1.f, 0.3f, 0.5f).get()->type() == "HapkeBSDF");
+    CHECK_THROWS(scene.new_bsdf_hapke(0.06f, 1.f, 0.3f, 0.5f, units::Degree(120.0)));
+    CHECK(scene.new_bsdf_hapke(0.06f, 1.f, 0.3f, 0.5f, units::Degree(23.4), "moon").get()->type() ==
+          "HapkeBSDF");
+    CHECK(scene.new_bsdf_hapke(0.06f, 1.f, 0.3f, 0.5f, "smooth").get()->type() == "HapkeBSDF");
 }

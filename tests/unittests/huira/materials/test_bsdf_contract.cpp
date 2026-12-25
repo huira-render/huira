@@ -69,6 +69,12 @@ std::vector<Case> cases()
         // phase, and its approximate H function overestimates multiple scattering. With a single
         // scattering albedo of 1 it reflects up to 10% more light than it receives here.
         {"Hapke", hapke, shading(albedo, 0.5f, 0.f), {true, true, false, false}, false},
+        // The same with Hapke's macroscopic roughness, at a mean slope of 25 degrees:
+        {"Hapke, rough",
+         std::make_shared<HapkeBSDF<RGB>>(0.06f, 1.f, 0.3f, 0.6f, units::Degree(25.0)),
+         shading(albedo, 0.5f, 0.f),
+         {true, true, false, false},
+         false},
         {"Cook-Torrance, dielectric",
          cook_torrance,
          shading(albedo, 0.5f, 0.f),
