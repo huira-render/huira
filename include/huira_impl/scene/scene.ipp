@@ -969,6 +969,16 @@ Scene<TSpectral>::new_bsdf_hapke(float h, float B0, float b, float c, std::strin
     return add_bsdf(bsdf_shared, name);
 }
 
+/// A Hapke BSDF with macroscopic roughness: unresolved facets of the given mean slope angle
+/// (Hapke's theta_bar), which shadow and hide one another. See HapkeBSDF.
+template <IsSpectral TSpectral>
+BSDFHandle<TSpectral> Scene<TSpectral>::new_bsdf_hapke(
+    float h, float B0, float b, float c, units::Radian mean_slope, std::string name)
+{
+    auto bsdf_shared = std::make_shared<HapkeBSDF<TSpectral>>(h, B0, b, c, mean_slope);
+    return add_bsdf(bsdf_shared, name);
+}
+
 template <IsSpectral TSpectral>
 BSDFHandle<TSpectral> Scene<TSpectral>::new_bsdf_lambertian(std::string name)
 {

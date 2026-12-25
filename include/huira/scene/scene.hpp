@@ -195,6 +195,8 @@ class Scene {
     BSDFHandle<TSpectral> new_bsdf_cook_torrance(std::string name = "");
     BSDFHandle<TSpectral>
     new_bsdf_hapke(float h, float B0, float b, float c, std::string name = "");
+    BSDFHandle<TSpectral> new_bsdf_hapke(
+        float h, float B0, float b, float c, units::Radian mean_slope, std::string name = "");
     BSDFHandle<TSpectral> new_bsdf_lambertian(std::string name = "");
     BSDFHandle<TSpectral> new_bsdf_lommel_seeliger(std::string name = "");
     BSDFHandle<TSpectral> new_bsdf_mcewen(std::string name = "");

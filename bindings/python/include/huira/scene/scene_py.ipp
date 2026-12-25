@@ -630,19 +630,38 @@ inline void bind_scene(py::module_& m)
              &SceneType::new_bsdf_cook_torrance,
              py::arg("name") = "",
              "Create a Cook-Torrance BSDF")
-        .def("new_bsdf_hapke",
-             &SceneType::new_bsdf_hapke,
-             py::arg("h"),
-             py::arg("B0"),
-             py::arg("b"),
-             py::arg("c"),
-             py::arg("name") = "",
-             "Create a Hapke BSDF (the five-parameter model), whose material's albedo is the "
-             "single scattering albedo. h and B0 are the width and amplitude of the opposition "
-             "surge. b, within (-1, 1), is the asymmetry of each lobe of the double "
-             "Henyey-Greenstein phase function, and c, from -1 to 1, divides the scattering "
-             "between the lobes as Hapke (2012) writes it: (1 + c) / 2 in the lobe that peaks "
-             "at zero phase (backward, for b > 0) and (1 - c) / 2 in the other.")
+        .def(
+            "new_bsdf_hapke",
+            [](SceneType& self,
+               float h,
+               float B0,
+               float b,
+               float c,
+               const std::string& name,
+               const py::object& mean_slope) {
+                if (mean_slope.is_none()) {
+                    return self.new_bsdf_hapke(h, B0, b, c, name);
+                }
+                return self.new_bsdf_hapke(
+                    h, B0, b, c, detail::unit_from_py<units::Radian>(mean_slope), name);
+            },
+            py::arg("h"),
+            py::arg("B0"),
+            py::arg("b"),
+            py::arg("c"),
+            py::arg("name") = "",
+            py::kw_only(),
+            py::arg("mean_slope") = py::none(),
+            "Create a Hapke BSDF (the five-parameter model), whose material's albedo is the "
+            "single scattering albedo. h and B0 are the width and amplitude of the opposition "
+            "surge. b, within (-1, 1), is the asymmetry of each lobe of the double "
+            "Henyey-Greenstein phase function, and c, from -1 to 1, divides the scattering "
+            "between the lobes as Hapke (2012) writes it: (1 + c) / 2 in the lobe that peaks "
+            "at zero phase (backward, for b > 0) and (1 - c) / 2 in the other. mean_slope (any "
+            "angle unit, e.g. Degree) adds Hapke's (1984) macroscopic roughness: unresolved "
+            "facets of that mean slope angle, which shadow and hide one another, as published "
+            "parameters are fitted with (23.4 degrees for the Moon). Without it the surface is "
+            "smooth.")
         .def("new_bsdf_lambertian",
              &SceneType::new_bsdf_lambertian,
              py::arg("name") = "",
