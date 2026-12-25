@@ -22,8 +22,19 @@ namespace huira {
  * - omega: Single scattering albedo (Provided spatially via params.albedo)
  * - h:     Opposition effect width (porosity/compaction)
  * - B0:    Opposition effect amplitude
- * - b:     DHG phase function asymmetry
- * - c:     DHG phase function forward/backward fraction
+ * - b:     DHG phase function asymmetry: the shape of each lobe
+ * - c:     DHG phase function partition between the backward and forward lobes, from -1 to 1
+ *
+ * The phase function is written as Hapke (2012) writes it, which is how most published
+ * parameters are given, with g the phase angle:
+ *
+ * p(g) = (1 + c) / 2 * (1 - b^2) / (1 - 2 b cos g + b^2)^(3/2)
+ *      + (1 - c) / 2 * (1 - b^2) / (1 + 2 b cos g + b^2)^(3/2)
+ *
+ * For b > 0 the first lobe scatters back toward the light and the second forward, so c = 1 is
+ * all backward, c = -1 all forward, and c = 0 an equal mix. (Some sources instead give the
+ * backward lobe's weight itself, from 0 to 1, which is (1 + c) / 2 in terms of this c, or write
+ * the lobes in the other order, which changes the sign of c: check the source's formula.)
  *
  * @tparam TSpectral The spectral type (e.g., @ref RGB, @ref Visible8)
  */
@@ -37,13 +48,13 @@ class HapkeBSDF final : public BSDF<TSpectral> {
 
     /// @throws std::runtime_error unless h and B0 are finite and non-negative (h = 0 has no
     /// opposition effect), b is within (-1, 1), where the Henyey-Greenstein lobes are finite, and
-    /// c is from 0 to 1.
+    /// c is from -1 to 1.
     HapkeBSDF(float h, float B0, float b, float c) : h_(h), B0_(B0), b_(b), c_(c)
     {
         if (!(h >= 0.f) || !std::isfinite(h) || !(B0 >= 0.f) || !std::isfinite(B0) ||
-            !(std::abs(b) < 1.f) || !(c >= 0.f && c <= 1.f)) {
+            !(std::abs(b) < 1.f) || !(c >= -1.f && c <= 1.f)) {
             HUIRA_THROW_ERROR("HapkeBSDF - h and B0 must be finite and non-negative, b within "
-                              "(-1, 1), and c from 0 to 1: h " +
+                              "(-1, 1), and c from -1 to 1: h " +
                               std::to_string(h) + ", B0 " + std::to_string(B0) + ", b " +
                               std::to_string(b) + ", c " + std::to_string(c));
         }

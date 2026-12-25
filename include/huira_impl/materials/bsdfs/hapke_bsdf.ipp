@@ -20,14 +20,16 @@ BSDFRequirements HapkeBSDF<TSpectral>::requirements() const
 template <IsSpectral TSpectral>
 float HapkeBSDF<TSpectral>::phase_function_dhg(float cos_alpha) const noexcept
 {
-    // Double Henyey-Greenstein (DHG) phase function
+    // Double Henyey-Greenstein (DHG) phase function, as Hapke (2012) writes it: the lobe that
+    // peaks at zero phase (backward, for b > 0) weighted (1 + c) / 2, and its mirror image
+    // weighted (1 - c) / 2.
     auto hg = [](float g, float cos_a) {
         float g2 = g * g;
         float denom = 1.0f + g2 - 2.0f * g * cos_a;
         return (1.0f - g2) / std::pow(denom, 1.5f);
     };
 
-    return (1.0f - c_) * hg(-b_, cos_alpha) + c_ * hg(b_, cos_alpha);
+    return 0.5f * (1.0f + c_) * hg(b_, cos_alpha) + 0.5f * (1.0f - c_) * hg(-b_, cos_alpha);
 }
 
 template <IsSpectral TSpectral>
