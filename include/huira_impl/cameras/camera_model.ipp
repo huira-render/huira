@@ -12,8 +12,6 @@
 #include <vector>
 
 #include "huira/cameras/apertures/circular_aperture.hpp"
-#include "huira/cameras/psfs/airy_disk.hpp"
-#include "huira/cameras/psfs/harvey_shack_scatter.hpp"
 #include "huira/cameras/psfs/measured_psf.hpp"
 #include "huira/cameras/sensors/simple_sensor.hpp"
 #include "tbb/blocked_range.h"

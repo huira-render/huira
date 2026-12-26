@@ -714,14 +714,9 @@ TEST_CASE("A new sensor keeps the intrinsics only if it has the same geometry",
     }
 }
 
-TEST_CASE("Harvey-Shack scatter rejects infinite parameters", "[cameras][validation][scatter]")
+TEST_CASE("Scattered light rejects infinite parameters", "[cameras][validation][scatter]")
 {
-    // An infinite r0 made the profile flat, and an infinite exponent made it a single point;
-    // both were accepted, despite the messages asking for finite values.
-    CHECK_THROWS(HarveyShackScatter<RGB>(INF_F, 0.5f));
-    CHECK_THROWS(HarveyShackScatter<RGB>(2.5f, INF_F));
-    CHECK_NOTHROW(HarveyShackScatter<RGB>(2.5f, 0.5f));
-
+    // An infinite shoulder would make the profile flat, and an infinite slope a single point.
     CameraModel<RGB> camera;
     camera.configure_sensor_from_pitch(Resolution{8, 8}, units::Micrometer(10.0));
     CHECK_THROWS(camera.set_scatter(0.1f, INF_F, units::Arcsecond(20.0)));
@@ -747,37 +742,22 @@ class UncheckedAperture : public Aperture<TSpectral> {
   private:
     double area_;
 };
+
+/// A PSF of the user's own.
+template <IsSpectral TSpectral>
+class RoundPSF : public PSF<TSpectral> {
+  public:
+    TSpectral evaluate(float x, float y) override { return TSpectral{std::exp(-(x * x + y * y))}; }
+};
 } // namespace
 
 TEST_CASE("The optics' other inputs are checked when they are given", "[cameras][validation][psf]")
 {
     // Before, each was taken, and spoiled the PSF or the readout later.
-    CHECK_THROWS(AiryDisk<RGB>(units::Millimeter(25.0),
-                               units::Micrometer(10.0),
-                               units::Micrometer(10.0),
-                               units::Millimeter(0.0),
-                               8));
-    CHECK_THROWS(AiryDisk<RGB>(units::Millimeter(-25.0),
-                               units::Micrometer(10.0),
-                               units::Micrometer(10.0),
-                               units::Millimeter(5.0),
-                               8));
-    CHECK_THROWS(AiryDisk<RGB>(units::Millimeter(25.0),
-                               units::Micrometer(INF),
-                               units::Micrometer(10.0),
-                               units::Millimeter(5.0),
-                               8));
-    CHECK_NOTHROW(AiryDisk<RGB>(units::Millimeter(25.0),
-                                units::Micrometer(10.0),
-                                units::Micrometer(10.0),
-                                units::Millimeter(5.0),
-                                8));
-    // So small its square is 0 in single precision:
-    CHECK_THROWS(HarveyShackScatter<RGB>(2.5f, 1e-30f));
     // A PSF can reach so far:
-    HarveyShackScatter<RGB> scatter(2.5f, 0.5f);
-    CHECK_THROWS(scatter.set_radius(PSF<RGB>::MAX_RADIUS + 1));
-    CHECK_NOTHROW(scatter.set_radius(PSF<RGB>::MAX_RADIUS));
+    RoundPSF<RGB> psf;
+    CHECK_THROWS(psf.set_radius(PSF<RGB>::MAX_RADIUS + 1));
+    CHECK_NOTHROW(psf.set_radius(PSF<RGB>::MAX_RADIUS));
 
     // An aperture whose diameter is not finite, or of no area:
     CircularAperture<RGB> aperture(units::Millimeter(5.0));

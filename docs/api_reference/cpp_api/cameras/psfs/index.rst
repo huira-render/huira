@@ -6,5 +6,3 @@ Point Spread Functions
 
    psf
    measured_psf
-   airy_disk
-   harvey_shack_scatter

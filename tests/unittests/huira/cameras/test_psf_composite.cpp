@@ -3,8 +3,7 @@
 
 #include "catch2/catch_test_macros.hpp"
 #include "huira/cameras/camera_model.hpp"
-#include "huira/cameras/psfs/airy_disk.hpp"
-#include "huira/cameras/psfs/harvey_shack_scatter.hpp"
+#include "huira/cameras/psfs/psf.hpp"
 #include "huira/core/spectral_bins.hpp"
 #include "huira/images/image.hpp"
 #include "huira/units/units.hpp"
@@ -62,39 +61,24 @@ void configure(CameraModel<RGB>& camera)
     camera.configure_sensor_from_size(Resolution{256, 256}, units::Millimeter(6.0));
     camera.set_fstop(5.f);
 }
+
+/// A PSF class of a user's own, a power law with wide wings. It holds light everywhere, and sets
+/// its radius only if given one.
+template <IsSpectral TSpectral>
+class WingedPSF : public PSF<TSpectral> {
+  public:
+    explicit WingedPSF(int radius = 0)
+    {
+        if (radius > 0) {
+            this->set_radius(radius);
+        }
+    }
+    TSpectral evaluate(float x, float y) override
+    {
+        return TSpectral{std::pow(1.f + 4.f * (x * x + y * y), -1.25f)};
+    }
+};
 } // namespace
-
-TEST_CASE("HarveyShackScatter profile", "[cameras][psf][scatter]")
-{
-    SECTION("Wings fall off with the configured power-law exponent")
-    {
-        const float b = 2.0f;
-        const float r0 = 0.5f;
-        HarveyShackScatter<RGB> scatter(b, r0);
-
-        // Far from the shoulder, evaluate(r) ~ r^-b, so the ratio between two radii should
-        // match (r1/r2)^b:
-        const float v50 = scatter.evaluate(50.f, 0.f)[0];
-        const float v100 = scatter.evaluate(100.f, 0.f)[0];
-        const float expected_ratio = std::pow(100.f / 50.f, b); // = 4
-        REQUIRE(std::fabs((v50 / v100) / expected_ratio - 1.f) < 0.01f);
-    }
-
-    SECTION("Cutoff radius zeroes the profile beyond it")
-    {
-        HarveyShackScatter<RGB> scatter(2.0f, 0.5f, 30.f);
-        REQUIRE(scatter.evaluate(29.f, 0.f)[0] > 0.f);
-        REQUIRE(scatter.evaluate(31.f, 0.f)[0] == 0.f);
-        REQUIRE(scatter.evaluate(0.f, 31.f)[0] == 0.f);
-    }
-
-    SECTION("Invalid parameters are rejected")
-    {
-        REQUIRE_THROWS(HarveyShackScatter<RGB>(0.f, 0.5f));       // non-positive exponent
-        REQUIRE_THROWS(HarveyShackScatter<RGB>(2.f, 0.f));        // non-positive r0
-        REQUIRE_THROWS(HarveyShackScatter<RGB>(2.f, 0.5f, -1.f)); // negative cutoff
-    }
-}
 
 TEST_CASE("psf_image() is diffraction_image() and scatter_image() mixed by the scattered "
           "fraction",
@@ -304,11 +288,10 @@ TEST_CASE("Without diffraction or a set PSF, psf_image() is defocus_image(), how
 
 TEST_CASE("A PSF set without a radius holds its light within the default one", "[cameras][psf]")
 {
-    // HarveyShackScatter, like a user's own PSF class, does not set its radius: the camera gives
-    // it DEFAULT_PSF_RADIUS, within which it holds all of a source's light.
+    // The camera gives it DEFAULT_PSF_RADIUS, within which it holds all of a source's light.
     CameraModel<RGB> camera;
     configure(camera);
-    camera.set_psf<HarveyShackScatter<RGB>>(2.5f, 0.5f);
+    camera.set_psf<WingedPSF<RGB>>();
     CHECK(camera.has_set_psf());
 
     constexpr int RADIUS = CameraModel<RGB>::DEFAULT_PSF_RADIUS;
@@ -317,13 +300,9 @@ TEST_CASE("A PSF set without a radius holds its light within the default one", "
     CHECK(image(RADIUS + 4, 1)[0] == 0.f);
     CHECK(image(RADIUS + 4, 5)[0] > 0.f);
 
-    // An Airy disk sets its own:
-    camera.set_psf<AiryDisk<RGB>>(units::Millimeter(25.0),
-                                  units::Micrometer(23.4375),
-                                  units::Micrometer(23.4375),
-                                  units::Millimeter(5.0),
-                                  8);
-    const Image<RGB> airy = camera.psf_image(12);
-    CHECK(std::fabs(kernel_energy(airy, 0) - 1.0) < 1e-4);
-    CHECK(airy(0, 12)[0] == 0.f);
+    // One that sets its own keeps it:
+    camera.set_psf<WingedPSF<RGB>>(8);
+    const Image<RGB> narrow = camera.psf_image(12);
+    CHECK(std::fabs(kernel_energy(narrow, 0) - 1.0) < 1e-4);
+    CHECK(narrow(0, 12)[0] == 0.f);
 }
