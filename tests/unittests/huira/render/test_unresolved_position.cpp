@@ -13,7 +13,8 @@ using namespace huira::units::literals;
 
 namespace {
 
-enum class Stamp { None, Airy, Defocus };
+/// What a source is drawn as: a point, the aperture's diffraction pattern, or a defocus disc.
+enum class Shape { Point, Airy, Defocus };
 
 /// Where unresolved sources are placed: a 32x32 sensor of 10 um pixels behind a 50 mm lens, so
 /// one pixel is 1/5000 rad and the optical axis meets the sensor at its center.
@@ -22,8 +23,7 @@ constexpr double FOCAL_PIXELS = 5000.0;
 constexpr double RANGE = 1000.0;
 
 /// Sub-pixel positions in sensor coordinates (x right and y down from the sensor's top-left
-/// corner, so the center is (16, 16)), spread over a pixel in both axes so that every stamp
-/// phase is exercised.
+/// corner, so the center is (16, 16)), spread over a pixel in both axes.
 const std::array<Vec2<double>, 7> SENSOR_POSITIONS{
     Vec2<double>{15.03, 16.97},
     Vec2<double>{15.17, 16.62},
@@ -99,16 +99,15 @@ std::string name(const PixelConvention& convention)
 /// Renders a single unresolved source aimed at each of SENSOR_POSITIONS, and checks where it
 /// lands against the camera's own projection of the source, in the given convention.
 template <typename Check>
-void render_positions(Stamp stamp, const PixelConvention& convention, Check check)
+void render_positions(Shape shape, const PixelConvention& convention, Check check)
 {
     Scene<RGB> scene;
-    // Sensor first: each setter recomputes per-pixel camera data at the current resolution,
-    // and the default sensor is 1024x1024, which is slow in unoptimized builds.
+    // A small sensor: the default, 1024x1024, is slow to render in unoptimized builds.
     auto camera_model = scene.new_camera_model();
     camera_model.configure_sensor_from_pitch({SIZE, SIZE}, 10_um);
     camera_model.set_focal_length(50_mm);
     camera_model.set_pixel_convention(convention);
-    if (stamp == Stamp::Airy) {
+    if (shape == Shape::Airy) {
         // f/32 puts the first dark ring at about 2.1 px. A much narrower PSF would be
         // undersampled, and its pixel-integrated centroid genuinely sticks to pixel positions.
         camera_model.set_fstop(32.0f);
@@ -116,11 +115,11 @@ void render_positions(Stamp stamp, const PixelConvention& convention, Check chec
         camera_model.set_fstop(4.0f);
         camera_model.enable_diffraction(false); // on by default
     }
-    if (stamp == Stamp::Defocus) {
+    if (shape == Shape::Defocus) {
         // About a 2 px blur radius.
         camera_model.set_focus_sensor_offset(units::Micrometer(160.0));
         REQUIRE(camera_model.defocus_blur_radius() > 1.5f);
-    } else if (stamp == Stamp::None) {
+    } else if (shape == Shape::Point) {
         // In focus: the source would otherwise be a disc a twentieth of a pixel across.
         camera_model.enable_depth_of_field(false);
     }
@@ -166,7 +165,7 @@ struct Window {
 /// Renders one unresolved source with the camera of each window in turn. The source is given by
 /// where it falls on the reference camera, in sensor coordinates.
 std::vector<Image<RGB>>
-render_windows(Stamp stamp, Vec2<double> source, const std::vector<Window>& windows)
+render_windows(Shape shape, Vec2<double> source, const std::vector<Window>& windows)
 {
     Scene<RGB> scene;
     auto camera_model = scene.new_camera_model();
@@ -174,7 +173,7 @@ render_windows(Stamp stamp, Vec2<double> source, const std::vector<Window>& wind
     camera_model.set_pixel_convention(PixelConvention::colmap());
     camera_model.configure_sensor_from_pitch(windows.front().resolution, 10_um);
     camera_model.set_focal_length(50_mm);
-    if (stamp == Stamp::Airy) {
+    if (shape == Shape::Airy) {
         camera_model.set_fstop(32.0f);
     } else {
         // About a 6 px blur radius.
@@ -221,22 +220,23 @@ TEST_CASE("Unresolved sources land where the camera projects them", "[render][un
     SECTION("Without a PSF, all the light goes to the pixel the source falls in")
     {
         for (const PixelConvention& convention : all_conventions) {
-            render_positions(Stamp::None, convention, [&](const Image<RGB>& image, Vec2<double> p) {
-                REQUIRE(total(image) > 0.0);
+            render_positions(
+                Shape::Point, convention, [&](const Image<RGB>& image, Vec2<double> p) {
+                    REQUIRE(total(image) > 0.0);
 
-                // A single pixel holds all the light...
-                double brightest = 0.0;
-                for (std::size_t i = 0; i < image.size(); ++i) {
-                    brightest = std::max(brightest, static_cast<double>(image[i][0]));
-                }
-                CHECK(brightest == total(image));
+                    // A single pixel holds all the light...
+                    double brightest = 0.0;
+                    for (std::size_t i = 0; i < image.size(); ++i) {
+                        brightest = std::max(brightest, static_cast<double>(image[i][0]));
+                    }
+                    CHECK(brightest == total(image));
 
-                // ...and it is the one the projection falls in, in the camera's convention:
-                // its center (the centroid) is within half a pixel.
-                const Vec2<double> c = centroid(image, convention);
-                CHECK(std::abs(c.x - p.x) <= 0.5);
-                CHECK(std::abs(c.y - p.y) <= 0.5);
-            });
+                    // ...and it is the one the projection falls in, in the camera's convention:
+                    // its center (the centroid) is within half a pixel.
+                    const Vec2<double> c = centroid(image, convention);
+                    CHECK(std::abs(c.x - p.x) <= 0.5);
+                    CHECK(std::abs(c.y - p.y) <= 0.5);
+                });
         }
     }
 
@@ -245,13 +245,13 @@ TEST_CASE("Unresolved sources land where the camera projects them", "[render][un
     // frame, or spread over it, towards the frame's center (up to 0.012 px for this wide
     // pattern). Before this was fixed, stamps were half a pixel off in both axes; the defocus
     // disc used to be stamped from 1/16 pixel banks, and landed within 1/32 px.
-    for (Stamp stamp : {Stamp::Airy, Stamp::Defocus}) {
+    for (Shape shape : {Shape::Airy, Shape::Defocus}) {
         for (const PixelConvention& convention :
              {PixelConvention::opencv(), PixelConvention::fits()}) {
-            DYNAMIC_SECTION((stamp == Stamp::Airy ? "Airy PSF, " : "Defocus disc, ")
+            DYNAMIC_SECTION((shape == Shape::Airy ? "Airy PSF, " : "Defocus disc, ")
                             << name(convention))
             {
-                render_positions(stamp, convention, [&](const Image<RGB>& image, Vec2<double> p) {
+                render_positions(shape, convention, [&](const Image<RGB>& image, Vec2<double> p) {
                     const Vec2<double> c = centroid(image, convention);
                     INFO("centroid (" << c.x << ", " << c.y << ")");
                     CHECK(std::abs(c.x - p.x) < 0.015);
@@ -266,11 +266,11 @@ TEST_CASE("A source's light is the same wherever it falls relative to tiles and 
           "[render][unresolved]")
 {
     // Unresolved sources are rendered in 64 px tiles. A source straddling tiles has to be
-    // stamped by each of them, and one just outside the image still lights its edge: before,
+    // drawn by each of them, and one just outside the image still lights its edge: before,
     // its light was dropped, because only sources projecting inside the image were rendered.
     const Vec2<double> source{96.3, 96.7};
 
-    // The reference camera holds the whole stamp, in the middle of a tile. The others are 128 px
+    // The reference camera holds the whole pattern, in the middle of a tile. The others are 128 px
     // square, 2 x 2 tiles, and placed so that the source falls...
     const std::vector<Window> windows{
         Window{"reference", {REFERENCE_SIZE, REFERENCE_SIZE}, 0, 0},
@@ -279,8 +279,8 @@ TEST_CASE("A source's light is the same wherever it falls relative to tiles and 
         Window{"just beyond the top-left corner", {128, 128}, 99, 99},        // at (-2.7, -2.3)
         Window{"just beyond the bottom-right corner", {128, 128}, -34, -34}}; // (130.3, 130.7)
 
-    for (Stamp stamp : {Stamp::Airy, Stamp::Defocus}) {
-        const std::vector<Image<RGB>> images = render_windows(stamp, source, windows);
+    for (Shape shape : {Shape::Airy, Shape::Defocus}) {
+        const std::vector<Image<RGB>> images = render_windows(shape, source, windows);
         const Image<RGB>& reference = images.front();
         double peak = 0.0;
         for (std::size_t i = 0; i < reference.size(); ++i) {
@@ -291,7 +291,7 @@ TEST_CASE("A source's light is the same wherever it falls relative to tiles and 
         for (std::size_t w = 1; w < windows.size(); ++w) {
             const Window& window = windows[w];
             const Image<RGB>& image = images[w];
-            INFO((stamp == Stamp::Airy ? "Airy PSF stamp, " : "Defocus disk stamp, ")
+            INFO((shape == Shape::Airy ? "Airy PSF, " : "Defocus disc, ")
                  << "source " << window.where);
             CHECK(total(image) > 0.0);
 

@@ -21,8 +21,7 @@ std::unique_ptr<CameraModel<RGB>> make_camera(bool blender, bool distorted)
     if (blender) {
         camera->use_blender_convention();
     }
-    // Sensor first: each setter recomputes per-pixel camera data at the current resolution,
-    // and the default sensor is 1024x1024, which is slow in unoptimized builds.
+    // A small sensor: the default, 1024x1024, is slow to render in unoptimized builds.
     camera->configure_sensor_from_pitch(Resolution{64, 48}, units::Micrometer(200.0));
     camera->set_focal_length(units::Millimeter(20.0));
     camera->set_fstop(2.0f);

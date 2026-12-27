@@ -23,8 +23,7 @@ Image<RGB> render_out_of_field_ball(float focus_distance_m, bool region_culling)
 {
     Scene<RGB> scene;
 
-    // Sensor first: each setter recomputes per-pixel camera data at the current resolution,
-    // and the default sensor is 1024x1024, which is slow in unoptimized builds.
+    // A small sensor: the default, 1024x1024, is slow to render in unoptimized builds.
     auto camera_model = scene.new_camera_model();
     camera_model.configure_sensor_from_pitch({64, 48}, 200_um);
     camera_model.set_focal_length(20_mm);

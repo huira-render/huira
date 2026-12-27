@@ -386,3 +386,75 @@ TEST_CASE("A camera whose distortion has no inverse anywhere on its boundary see
     CHECK(is_nan(p));
     CHECK_THROWS(camera.precompute());
 }
+
+TEST_CASE("Rendered bodies fall where a strongly distorted camera projects them",
+          "[cameras][distortion][render]")
+{
+    // The renderer's rays come from the distortion field, the directions at every pixel corner,
+    // interpolated between them, rather than from cast_ray(), which computes each. So a ball seen
+    // through the field must land where project_point(), which uses neither, puts it.
+    Scene<RGB> scene;
+    auto camera_model = scene.new_camera_model();
+    camera_model.configure_sensor_from_pitch({64, 48}, 200_um);
+    camera_model.set_focal_length(10_mm);
+    camera_model.set_pixel_convention(PixelConvention::colmap()); // pixel edges at integers
+    camera_model.set_brown_conrady_distortion(BrownCoefficients(-0.2, 0.04, 0.0, 0.01, -0.008));
+    camera_model.enable_depth_of_field(false);
+    camera_model.enable_psf_convolution(false);
+    auto camera = scene.root.new_instance(camera_model);
+
+    auto sun = scene.root.new_instance(scene.new_sun_light());
+
+    constexpr double RANGE = 100.0;
+    auto ball = scene.root.new_instance(scene.add_primitive(scene.add_ellipsoid(2_m, 2_m, 2_m)));
+    Renderer<RGB> renderer;
+    renderer.set_samples_per_pixel(64);
+    renderer.set_max_bounces(1);
+
+    double farthest = 0.0;
+    for (const Vec2<double>& tangent : {Vec2<double>{0.0, 0.0},
+                                        Vec2<double>{0.5, 0.0},
+                                        Vec2<double>{0.0, -0.4},
+                                        Vec2<double>{-0.52, 0.38},
+                                        Vec2<double>{0.52, 0.38}}) {
+        const Vec3<double> position{tangent.x * RANGE, tangent.y * RANGE, RANGE};
+        ball.set_position(
+            units::Meter(position.x), units::Meter(position.y), units::Meter(position.z));
+        // Behind the camera from the ball, which is then seen full, its light centered on it:
+        sun.set_position(units::AstronomicalUnit(-tangent.x),
+                         units::AstronomicalUnit(-tangent.y),
+                         units::AstronomicalUnit(-1.0));
+        auto frame_buffer = camera_model.make_frame_buffer();
+        frame_buffer.enable_received_power();
+        SceneView<RGB> scene_view(scene,
+                                  Interval{Time::from_et(0.0), Time::from_et(0.001)},
+                                  camera,
+                                  ObservationMode::GEOMETRIC_STATE);
+        renderer.render(scene_view, frame_buffer);
+
+        const Image<RGB>& image = frame_buffer.received_power();
+        double sum = 0.0;
+        Vec2<double> centroid{0.0, 0.0};
+        for (int y = 0; y < image.height(); ++y) {
+            for (int x = 0; x < image.width(); ++x) {
+                const double light = static_cast<double>(image(x, y)[1]);
+                sum += light;
+                centroid += light * Vec2<double>{x + 0.5, y + 0.5};
+            }
+        }
+        REQUIRE(sum > 0.0);
+        centroid /= sum;
+        const Pixel projected = camera_model.project_point(Vec3<float>(position));
+        INFO("projected to (" << projected.x << ", " << projected.y << "), drawn at (" << centroid.x
+                              << ", " << centroid.y << ")");
+        CHECK(std::abs(centroid.x - static_cast<double>(projected.x)) < 0.1);
+        CHECK(std::abs(centroid.y - static_cast<double>(projected.y)) < 0.1);
+
+        // How far the distortion moves it from where a pinhole would have it, 50 px to a unit
+        // tangent:
+        farthest = std::max(farthest,
+                            std::hypot(static_cast<double>(projected.x) - 32.0 - 50.0 * tangent.x,
+                                       static_cast<double>(projected.y) - 24.0 - 50.0 * tangent.y));
+    }
+    CHECK(farthest > 2.0);
+}

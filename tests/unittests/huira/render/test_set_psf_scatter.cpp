@@ -221,7 +221,7 @@ TEST_CASE("A still source with a set PSF has its scattered light across the fram
 {
     // In focus (an object at the focus), the PSF takes nine tenths of the light and the scattered
     // light the rest, out to the frame's edges. Before, the scattered light was cut at the
-    // convolution radius, which defaults to the PSF's, 6 px.
+    // PSF's radius, 6 px.
     const double x = 30.27;
     const double y = 33.61;
     const Image<RGB> image = render_source(true, FOCUS, x, y);
@@ -276,11 +276,11 @@ TEST_CASE("A set PSF's scattered light is blurred by the defocus at the source's
     CHECK(result.worst_far < 2e-3);
 }
 
-TEST_CASE("Without a PSF, scattered light needs no convolution radius",
+TEST_CASE("Without a PSF, a source is a point with its scattered light across the frame",
           "[render][unresolved][psf][scatter]")
 {
     // The source's pixel takes nine tenths of its light, and the scattered light the rest, in
-    // focus. This used to throw unless the convolution radius was set.
+    // focus.
     const double x = 30.27;
     const double y = 33.61;
     const Image<RGB> image = render_source(false, FOCUS, x, y, false);
