@@ -654,14 +654,14 @@ class CameraModel : public SceneObject<CameraModel<TSpectral>> {
     double body_tables_reach_ = 0.0;
     bool body_tables_scatter_only_ = false;
 
-    /// The settings the optics kernels are derived from. Each kernel depends on some of them,
-    /// and is rebuilt only when one of those has changed since it was built.
+    /// The settings the optics' tables, grids and convolver are derived from. Each depends on some
+    /// of them, and is rebuilt only when one of those has changed since it was built. The focus
+    /// and the resolution are not among them: what depends on those keeps the blur, reach or
+    /// resolution it was built for, and is rebuilt when that differs.
     enum class OpticsInput : std::size_t {
         FocalLength,
         PixelPitch,
-        Resolution,
         Aperture,
-        Focus,
         CorePSF,
         Scatter,
         Count
@@ -690,8 +690,6 @@ class CameraModel : public SceneObject<CameraModel<TSpectral>> {
     // The geometry compute_intrinsics_() last saw, to tell which inputs a change touched.
     float optics_focal_length_ = 0.f;
     Vec2<float> optics_pixel_pitch_{0.f, 0.f};
-    int optics_width_ = 0;
-    int optics_height_ = 0;
 
     bool auto_precompute_ = true;
     bool explicitly_precomputed_ = false;

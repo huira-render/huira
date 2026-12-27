@@ -2266,11 +2266,7 @@ units::Micrometer CameraModel<TSpectral>::focus_sensor_offset() const
 template <IsSpectral TSpectral>
 void CameraModel<TSpectral>::enable_depth_of_field(bool depth_of_field)
 {
-    if (depth_of_field == depth_of_field_) {
-        return;
-    }
     depth_of_field_ = depth_of_field;
-    optics_changed_(OpticsInput::Focus); // unresolved sources' defocus follows it
 }
 
 /**
@@ -2347,15 +2343,9 @@ double CameraModel<TSpectral>::resolve_focus_diopters_(FocusReference reference,
 template <IsSpectral TSpectral>
 void CameraModel<TSpectral>::set_focus_(FocusReference reference, double setting)
 {
-    const double previous = focus_diopters().to_si();
     focus_reference_ = reference;
     focus_setting_ = (setting == 0.0) ? 0.0 : setting; // no negative zero
     update_focus_();
-
-    // The defocus blur depends on the vergence, however it was given:
-    if (focus_diopters().to_si() != previous) {
-        optics_changed_(OpticsInput::Focus);
-    }
 }
 
 /**
@@ -2819,11 +2809,6 @@ void CameraModel<TSpectral>::compute_intrinsics_()
     if (pitch.x != optics_pixel_pitch_.x || pitch.y != optics_pixel_pitch_.y) {
         optics_pixel_pitch_ = pitch;
         optics_changed_(OpticsInput::PixelPitch);
-    }
-    if (sensor_->resolution().x != optics_width_ || sensor_->resolution().y != optics_height_) {
-        optics_width_ = sensor_->resolution().x;
-        optics_height_ = sensor_->resolution().y;
-        optics_changed_(OpticsInput::Resolution);
     }
 }
 

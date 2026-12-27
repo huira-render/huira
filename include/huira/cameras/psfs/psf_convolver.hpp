@@ -66,10 +66,6 @@ class PsfConvolver {
     ~PsfConvolver() = default;
 
     void set_parts(const Parts& parts, Resolution resolution);
-    void set_tables(std::shared_ptr<const PsfTables<TSpectral>> tables, Resolution resolution)
-    {
-        set_parts(Parts{std::move(tables), 1.0, nullptr, 0.0}, resolution);
-    }
     void apply(Image<TSpectral>& image,
                FftPrecision precision = FftPrecision::Double,
                FftPlanEffort effort = FftPlanEffort::Estimate) const;
@@ -80,12 +76,6 @@ class PsfConvolver {
 
     /// What the PSF is made of.
     [[nodiscard]] const Parts& parts() const { return parts_; }
-
-    /// The tables the PSF's radial part comes from.
-    [[nodiscard]] const std::shared_ptr<const PsfTables<TSpectral>>& tables() const
-    {
-        return parts_.tables;
-    }
 
     /// The resolution of the frames it convolves.
     [[nodiscard]] Resolution resolution() const { return Resolution{width_, height_}; }

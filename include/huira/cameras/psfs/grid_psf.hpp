@@ -206,9 +206,6 @@ class GridPsf {
     /// The farthest a pixel's center can be from a source, in pixel widths, and get its light.
     [[nodiscard]] double reach() const { return reach_; }
 
-    /// Whether the samples are what a pixel collects, rather than the pattern's intensity.
-    [[nodiscard]] bool pixel_integrated() const { return pixel_integrated_; }
-
     /// The pixel's height over its width.
     [[nodiscard]] double aspect() const { return aspect_; }
 

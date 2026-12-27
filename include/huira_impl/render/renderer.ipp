@@ -1720,15 +1720,6 @@ struct RenderItem {
 
         return range[lo] + frac * (range[lo + 1] - range[lo]);
     }
-
-    float max_irradiance() const
-    {
-        float max_irr = 0.f;
-        for (const TSpectral& irr : irradiance) {
-            max_irr = std::max(max_irr, irr.max());
-        }
-        return max_irr;
-    }
 };
 
 /**
