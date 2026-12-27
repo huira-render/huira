@@ -1,8 +1,9 @@
 #include <algorithm>
 #include <iostream>
-#include <iterator>
 #include <stdexcept>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "embree4/rtcore.h"
 #include "huira/assets/io/model_loader.hpp"
@@ -1231,25 +1232,23 @@ void Scene<TSpectral>::set_stars(const std::vector<Star<TSpectral>>& stars)
 
 /**
  * @brief The stars of a catalog that can be drawn (see Star::usable()), with a warning naming
- * how many were left out: noisy photometry can give a star no finite temperature.
+ * how many were left out: noisy photometry can give a star no finite temperature. They are taken
+ * out of the vector given, which holds millions, rather than copied to another.
  */
 template <IsSpectral TSpectral>
-std::vector<StarData> Scene<TSpectral>::usable_stars_(const std::vector<StarData>& star_data)
+std::vector<StarData> Scene<TSpectral>::usable_stars_(std::vector<StarData> star_data)
 {
-    std::vector<StarData> usable;
-    usable.reserve(star_data.size());
-    std::copy_if(star_data.begin(),
-                 star_data.end(),
-                 std::back_inserter(usable),
-                 [](const StarData& star) { return Star<TSpectral>::usable(star); });
-    if (usable.size() < star_data.size()) {
-        HUIRA_LOG_WARNING("Scene - Left out " + std::to_string(star_data.size() - usable.size()) +
-                          " of the catalog's " + std::to_string(star_data.size()) +
+    const std::size_t total = star_data.size();
+    const std::size_t left_out = std::erase_if(
+        star_data, [](const StarData& star) { return !Star<TSpectral>::usable(star); });
+    if (left_out > 0) {
+        HUIRA_LOG_WARNING("Scene - Left out " + std::to_string(left_out) + " of the catalog's " +
+                          std::to_string(total) +
                           " stars, whose position is not finite or whose temperature or solid "
                           "angle is not finite or is negative. A catalog built by huira has "
                           "none of these; please re-download or re-build it");
     }
-    return usable;
+    return star_data;
 }
 
 /**
@@ -1265,7 +1264,7 @@ void Scene<TSpectral>::load_stars(const fs::path& star_catalog_path,
 {
     // Read the catalog:
     StarCatalog star_catalog = StarCatalog::read_star_data(star_catalog_path, min_magnitude);
-    const std::vector<StarData> star_data = usable_stars_(star_catalog.get_star_data());
+    const std::vector<StarData> star_data = usable_stars_(std::move(star_catalog).get_star_data());
 
     double tsince = time.julian_years_since_j2000(TimeScale::TT);
 
@@ -1279,10 +1278,10 @@ void Scene<TSpectral>::load_stars(const fs::path& star_catalog_path,
                       });
 
     // Add the stars to the scene:
-    stars_ = stars;
+    stars_ = std::move(stars);
     dynamic_stars_ = false;
 
-    HUIRA_LOG_INFO("Scene::load_stars - " + std::to_string(stars.size()) +
+    HUIRA_LOG_INFO("Scene::load_stars - " + std::to_string(stars_.size()) +
                    " stars are added statically");
 }
 
@@ -1300,7 +1299,7 @@ void Scene<TSpectral>::load_dynamic_stars(const fs::path& star_catalog_path,
 {
     // Read the catalog:
     StarCatalog star_catalog = StarCatalog::read_star_data(star_catalog_path, min_magnitude);
-    const std::vector<StarData> star_data = usable_stars_(star_catalog.get_star_data());
+    std::vector<StarData> star_data = usable_stars_(std::move(star_catalog).get_star_data());
 
     double tsince = time.julian_years_since_j2000(TimeScale::TT);
 
@@ -1315,11 +1314,11 @@ void Scene<TSpectral>::load_dynamic_stars(const fs::path& star_catalog_path,
 
     // Add the stars to the scene:
     dynamic_stars_ = true;
-    stars_ = stars;
-    dynamic_star_data_ = star_data;
+    stars_ = std::move(stars);
+    dynamic_star_data_ = std::move(star_data);
     star_epoch_ = time;
 
-    HUIRA_LOG_INFO("Scene::load_dynamic_stars - " + std::to_string(stars.size()) +
+    HUIRA_LOG_INFO("Scene::load_dynamic_stars - " + std::to_string(stars_.size()) +
                    " stars are added dynamically");
 }
 

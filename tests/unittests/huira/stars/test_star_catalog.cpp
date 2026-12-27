@@ -13,10 +13,14 @@
 #include "catch2/matchers/catch_matchers_floating_point.hpp"
 #include "catch2/matchers/catch_matchers_string.hpp"
 #include "huira/core/constants.hpp"
+#include "huira/core/spectral_bins.hpp"
+#include "huira/core/time.hpp"
+#include "huira/scene/scene.hpp"
 #include "huira/stars/io/load_tycho2.hpp"
 #include "huira/stars/io/star_catalog.hpp"
 #include "huira/stars/io/star_data.hpp"
 #include "huira/stars/io/tycho2_id.hpp"
+#include "huira/util/logger.hpp"
 
 using namespace huira;
 using Catch::Matchers::ContainsSubstring;
@@ -401,4 +405,43 @@ TEST_CASE("Tycho-2 colors outside the range of real stars are clamped, not rejec
         CHECK(star.solid_angle > 0.0);
         CHECK(std::isfinite(star.solid_angle));
     }
+}
+
+TEST_CASE("Loading a catalog into a scene leaves out only the stars that cannot be drawn",
+          "[stars][hrsc]")
+{
+    const fs::path path = temp_file("scene.hrsc");
+    StarCatalog catalog;
+    catalog.set_catalog_type(CatalogType::Tycho2);
+    StarData no_temperature = star(20, 2.f);
+    no_temperature.temperature = std::numeric_limits<float>::quiet_NaN();
+    catalog.add_star(star(10, 1.f));
+    catalog.add_star(no_temperature);
+    catalog.add_star(star(30, 3.f));
+    catalog.add_star(star(40, 4.f));
+    catalog.write_star_data(path);
+
+    std::vector<std::string> messages;
+    Logger::set_level(LogLevel::Info);
+    Logger::set_custom_sink([&](const LogEntry& entry) { messages.push_back(entry.message); });
+    const auto logged = [&](const std::string& text) {
+        return std::any_of(messages.begin(), messages.end(), [&](const std::string& message) {
+            return message.find(text) != std::string::npos;
+        });
+    };
+
+    Scene<RGB> scene;
+    scene.load_stars(path, Time::from_et(0.0), 10.f);
+    CHECK(logged("Left out 1 of the catalog's 4 stars"));
+    CHECK(logged("3 stars are added statically"));
+
+    messages.clear();
+    scene.load_dynamic_stars(path, Time::from_et(0.0), 10.f);
+    CHECK(logged("Left out 1 of the catalog's 4 stars"));
+    CHECK(logged("3 stars are added dynamically"));
+    // Moved on to another time with the catalog's own data for each star that was kept:
+    CHECK_NOTHROW(scene.update_star_epoch(Time::from_et(3.15576e8)));
+
+    Logger::clear_custom_sink();
+    fs::remove(path);
 }

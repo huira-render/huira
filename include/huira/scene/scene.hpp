@@ -262,7 +262,7 @@ class Scene {
     void print_contents() const;
 
   private:
-    static std::vector<StarData> usable_stars_(const std::vector<StarData>& star_data);
+    static std::vector<StarData> usable_stars_(std::vector<StarData> star_data);
 
     // Assets:
     NameRegistry<Geometry<TSpectral>> geometries_;

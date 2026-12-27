@@ -10,6 +10,7 @@
 #include <ostream>
 #include <string>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 #include "huira/core/constants.hpp"
@@ -130,7 +131,9 @@ class StarCatalog {
 
     void add_star(const StarData& star) { star_data_.push_back(star); }
 
-    const std::vector<StarData>& get_star_data() const { return star_data_; }
+    const std::vector<StarData>& get_star_data() const& { return star_data_; }
+    /// The stars moved out of a catalog that is no longer needed, rather than copied.
+    std::vector<StarData> get_star_data() && { return std::move(star_data_); }
 
     void sort() { std::sort(star_data_.begin(), star_data_.end()); }
 
