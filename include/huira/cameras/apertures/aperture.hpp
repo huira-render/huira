@@ -4,7 +4,6 @@
 
 #include "huira/concepts/spectral_concepts.hpp"
 #include "huira/core/types.hpp"
-#include "huira/images/image.hpp"
 #include "huira/sampling/sampler.hpp"
 #include "huira/units/units.hpp"
 
@@ -13,9 +12,10 @@ namespace huira {
 /**
  * @brief Abstract base class for optical apertures.
  *
- * Defines the interface for all aperture types: area, sampling (for depth of field), and its
- * shape (for defocus blur). The diffraction pattern is a circular aperture's, of the aperture's
- * bounding radius (see PsfTables).
+ * Defines the interface for all aperture types: the area, which light is gathered over; sampling
+ * points across it, for resolved bodies' depth of field; and the bounding radius. Unresolved
+ * sources' diffraction pattern and defocus blur are those of a circular aperture of the bounding
+ * radius, whatever the aperture's shape: the blur is a uniform disc (see PsfTables and GridPsf).
  *
  * @tparam TSpectral The spectral type (e.g., @ref RGB, @ref Visible8)
  */
@@ -30,23 +30,6 @@ class Aperture {
     virtual Vec2<float> sample(Sampler<float>& sample) const = 0;
 
     virtual units::Meter get_bounding_radius() const = 0;
-
-    /**
-     * @brief Rasterize the aperture's shape as antialiased pixel coverage.
-     *
-     * The defocus blur of a point source is the aperture's shape, scaled. The shape is drawn
-     * with its bounding radius scaled to radius_pixels, centered offset_x, offset_y pixels
-     * beyond the center of the kernel's center pixel. The kernel is not cleared or normalized.
-     *
-     * @param kernel Square kernel to draw into, of odd size.
-     * @param radius_pixels Bounding radius of the drawn shape, in pixels.
-     * @param offset_x Horizontal offset of the shape's center from the center pixel, in pixels.
-     * @param offset_y Vertical offset of the shape's center from the center pixel, in pixels.
-     */
-    virtual void rasterize_shape(Image<float>& kernel,
-                                 float radius_pixels,
-                                 float offset_x,
-                                 float offset_y) const = 0;
 };
 
 template <typename T>

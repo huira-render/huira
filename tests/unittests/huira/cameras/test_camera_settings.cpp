@@ -737,7 +737,6 @@ class UncheckedAperture : public Aperture<TSpectral> {
     {
         return units::Meter(std::sqrt(std::abs(area_) / 3.14159265358979323846));
     }
-    void rasterize_shape(Image<float>&, float, float, float) const override {}
 
   private:
     double area_;

@@ -12,7 +12,7 @@ namespace huira {
 /**
  * @brief Circular optical aperture.
  *
- * Models a circular aperture with a specified diameter and area, supporting PSF creation.
+ * Models a circular aperture with a specified diameter and area.
  *
  * @tparam TSpectral The spectral type (e.g., @ref RGB, @ref Visible8)
  */
@@ -32,11 +32,6 @@ class CircularAperture : public Aperture<TSpectral> {
     units::Meter get_diameter() const;
 
     units::Meter get_bounding_radius() const override;
-
-    void rasterize_shape(Image<float>& kernel,
-                         float radius_pixels,
-                         float offset_x,
-                         float offset_y) const override;
 
   private:
     float area_ = 1.f;
