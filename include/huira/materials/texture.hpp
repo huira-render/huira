@@ -42,19 +42,19 @@ class Texture : public SceneObject<Texture<TPixel>> {
     explicit Texture(Image<TPixel>&& image)
         : image_{std::make_shared<Image<TPixel>>(std::move(image))}
     {
-        check_(*image_);
+        check(*image_);
     }
 
     /// @throws std::runtime_error if the value is not finite (or for a spectral one, negative).
     explicit Texture(const TPixel& constant_value)
         : image_{std::make_shared<Image<TPixel>>(1, 1, constant_value)}
     {
-        check_(*image_);
+        check(*image_);
     }
 
     /// Throws unless an image has pixels, each finite, and for a spectrum, non-negative, as light
     /// and albedo are; textures are sampled without checking, so a bad pixel would spread NaN.
-    static void check_(const Image<TPixel>& image)
+    static void check(const Image<TPixel>& image)
     {
         if (image.width() < 1 || image.height() < 1) {
             HUIRA_THROW_ERROR("Texture - The image must have at least one pixel: " +

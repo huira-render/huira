@@ -443,27 +443,29 @@ inline DefocusedProfile::DefocusedProfile(const OpticsProfile& focused,
                           std::to_string(blur));
     }
     const double pi = PI<double>();
-    const double red = focused.diffraction().cutoff_red();
     const double period = focused.finest_period();
     const double step = period / 8.0;
 
-    // How far the rings matter. At the far radius they are 0.1% of the mean once averaged over
-    // a pixel, which lets through at most A = 1 / (pi c_red) of them. Averaged over the disc
-    // they keep 2 / (k b) sqrt(2 / (pi k b)) of their contrast (the disc's transform, a jinc, far
-    // out), with k = 2 pi c_red; three times that, over A, scales the far radius. They are always
-    // followed for PROJECTION_PERIODS of the coarsest detail, where the core's edge rings.
-    constexpr double SAFETY = 3.0;
-    constexpr double PROJECTION_PERIODS = 28.0;
-    const double through = std::min(1.0, 1.0 / (pi * red));
-    const double kb = 2.0 * pi * red * blur;
-    const double kept = std::min(1.0, 2.0 / kb * std::sqrt(2.0 / (pi * kb)));
-    ring_radius_ = std::clamp(focused_far_radius * std::min(1.0, SAFETY * kept / through),
-                              std::min(PROJECTION_PERIODS / red, focused_far_radius),
-                              focused_far_radius);
     if (focused.scatter_only()) {
         // Scattered light alone has no rings: the far field is the profile itself, from where
         // its table starts, FAR_START beyond the disc's edge.
         ring_radius_ = FAR_START;
+    } else {
+        // How far the rings matter. At the far radius they are 0.1% of the mean once averaged
+        // over a pixel, which lets through at most A = 1 / (pi c_red) of them. Averaged over the
+        // disc they keep 2 / (k b) sqrt(2 / (pi k b)) of their contrast (the disc's transform, a
+        // jinc, far out), with k = 2 pi c_red; three times that, over A, scales the far radius.
+        // They are always followed for PROJECTION_PERIODS of the coarsest detail, where the
+        // core's edge rings.
+        constexpr double SAFETY = 3.0;
+        constexpr double PROJECTION_PERIODS = 28.0;
+        const double red = focused.diffraction().cutoff_red();
+        const double through = std::min(1.0, 1.0 / (pi * red));
+        const double kb = 2.0 * pi * red * blur;
+        const double kept = std::min(1.0, 2.0 / kb * std::sqrt(2.0 / (pi * kb)));
+        ring_radius_ = std::clamp(focused_far_radius * std::min(1.0, SAFETY * kept / through),
+                                  std::min(PROJECTION_PERIODS / red, focused_far_radius),
+                                  focused_far_radius);
     }
 
     // The in-focus profile and its first two derivatives: tabulated with its rings out to the

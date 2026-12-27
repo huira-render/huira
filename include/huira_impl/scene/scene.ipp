@@ -1133,7 +1133,7 @@ template <IsSpectral TSpectral>
 void Scene<TSpectral>::set_background_radiance(Image<TSpectral> background)
 {
     // As a texture's, which it is sampled as:
-    Texture<TSpectral>::check_(background);
+    Texture<TSpectral>::check(background);
     background_ = std::make_shared<Image<TSpectral>>(std::move(background));
 }
 
@@ -1191,7 +1191,7 @@ template <IsSpectral TSpectral>
 TextureHandle<Vec3<float>> Scene<TSpectral>::add_normal_texture(Image<Vec3<float>>&& image,
                                                                 std::string name)
 {
-    Texture<Vec3<float>>::check_(image);
+    Texture<Vec3<float>>::check(image);
     for (std::size_t i = 0; i < image.size(); ++i) {
         const Vec3<float> normal = image[i] * 2.0f - Vec3<float>{1.0f};
         const float length = glm::length(normal);

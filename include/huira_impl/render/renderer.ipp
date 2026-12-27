@@ -1942,7 +1942,9 @@ Image<TSpectral> Renderer<TSpectral>::render_unresolved_(SceneView<TSpectral>& s
     // position, which is then within half of it of everywhere the source was:
     constexpr float STILL_TOLERANCE = 0.01f; // pixels
 
-    float max_pixel_step = 0.75f; // TODO Make this configurable
+    // The farthest apart, on the sensor, the vertices of a moving source's path are: its light and
+    // its occlusion are found at each, and it is drawn as straight lines between them.
+    constexpr float MAX_VERTEX_SPACING = 0.75f; // pixels
 
     /// A sample of a moving source's path drawn from the tables: where it was at time t (as a
     /// fraction of the exposure), and the light it delivered per unit time; invalid if it was
@@ -2610,7 +2612,7 @@ Image<TSpectral> Renderer<TSpectral>::render_unresolved_(SceneView<TSpectral>& s
                     float dy = pixels[k].y - pixels[k - 1].y;
                     float dist = std::sqrt(dx * dx + dy * dy);
 
-                    if (dist > max_pixel_step) {
+                    if (dist > MAX_VERTEX_SPACING) {
                         float t_mid = (params[k - 1] + params[k]) / 2.0f;
                         Vec3<float> dir_mid = arc.evaluate(t_mid);
                         next_params.push_back(t_mid);
